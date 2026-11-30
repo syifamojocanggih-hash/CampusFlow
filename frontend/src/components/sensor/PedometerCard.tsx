@@ -7,15 +7,10 @@ import {
   Smartphone,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
-  TrendingUp,
   Home,
   BookOpen,
   Waves,
   Flag,
-  Bike,
-  Globe,
-  Plus,
 } from "lucide-react";
 import {
   PedometerEngine,
@@ -131,7 +126,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   const [permissionState, setPermissionState] = useState<"unknown" | "granted" | "denied">("unknown");
   const [sensorSupported, setSensorSupported] = useState(true);
   const [savedSuccess, setSavedSuccess] = useState(false);
-  const [quickActivityFeedback, setQuickActivityFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     const engine = new PedometerEngine();
@@ -222,37 +216,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
         onStepsChange(0, 0);
       }
     }
-  };
-
-  // Quick Campus Activity Logger (Auto-Sync to MySQL Database)
-  const handleLogQuickActivity = (addSteps: number, addMet: number, name: string) => {
-    const newSteps = totalSteps + addSteps;
-    const newMet = metMinutes + addMet;
-    setTotalSteps(newSteps);
-    setMetMinutes(newMet);
-    setIntensityType("MODERATE");
-    if (onStepsChange) {
-      onStepsChange(newSteps, newMet);
-    }
-    setQuickActivityFeedback(`+${addSteps.toLocaleString()} langkah dari ${name} (Tersimpan ke DB)!`);
-    setTimeout(() => setQuickActivityFeedback(null), 3000);
-
-    void api
-      .submitPhysicalActivity({
-        activityDate: new Date().toISOString().slice(0, 10),
-        intensityType: "MODERATE",
-        durationMinutes: Math.max(1, Math.round(addSteps / 100)),
-        stepsCount: addSteps,
-        avgCadenceSpm: 105,
-        source: "WEB_SENSOR_API",
-        notes: `${name}: +${addSteps} langkah (${addMet} MET-menit)`,
-      })
-      .then(() => {
-        try {
-          window.dispatchEvent(new CustomEvent("campusflow:activity-logged"));
-        } catch {}
-      })
-      .catch((err) => console.warn("Gagal menyimpan aktivitas cepat ke DB:", err));
   };
 
   const handleSaveToActivity = async () => {
@@ -496,14 +459,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
           </div>
         </div>
 
-        {/* Feedback Alert if quick activity logged */}
-        {quickActivityFeedback && (
-          <div className="p-3 bg-[#CFD8C4] text-[#2F3A2E] text-xs font-bold rounded-2xl flex items-center gap-2 animate-in zoom-in-95 border border-[#BCC8AE]">
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>{quickActivityFeedback}</span>
-          </div>
-        )}
-
         {/* Permission Warning if Denied */}
         {permissionState === "denied" && (
           <div className="p-3 bg-[#CFD8C4] text-[#2F3A2E] text-xs rounded-2xl flex items-center gap-2 border border-[#BCC8AE]">
@@ -584,135 +539,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
       </div>
 
       {afterMainCard}
-
-      {/* 2. SUPPORTING FEATURE: PENCATAT OLAHRAGA CEPAT KAMPUS */}
-      <div className="learnova-card p-6 border-[#E8DDCF] bg-white space-y-5">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <div>
-            <h4 className="font-heading font-extrabold text-base sm:text-lg text-[#1D3127] leading-tight">
-              Pencatat Cepat Aktivitas Fisik
-            </h4>
-            <p className="text-xs text-[#636B60] mt-0.5">
-              HP tidak di saku? Catat aktivitas non-jalan dengan satu ketukan.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* Action 1: Naik Tangga */}
-          <div className="p-5 rounded-[1.5rem] bg-[#FAF6F0] border border-[#EBE3D6] flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                    <path d="M4 18h4v-4h4v-4h4V6h4" />
-                  </svg>
-                </div>
-              </div>
-
-              <div>
-                <div className="font-heading font-extrabold text-sm text-[#1D3127]">
-                  Naik tangga gedung kuliah
-                </div>
-                <p className="text-xs text-[#636B60] mt-0.5">
-                  5 menit &middot; setara &plusmn;450 langkah
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-medium text-[#636B60]">Intensitas ringan</div>
-                <div className="w-full h-1.5 rounded-full bg-[#EAE2D6] overflow-hidden">
-                  <div className="h-full w-1/4 rounded-full bg-[#243B2E]" />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleLogQuickActivity(450, 40, "Naik Tangga Kampus")}
-              className="w-full py-2.5 px-4 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Catat</span>
-            </button>
-          </div>
-
-          {/* Action 2: Bersepeda */}
-          <div className="p-5 rounded-[1.5rem] bg-[#FAF6F0] border border-[#EBE3D6] flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0">
-                  <Bike className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div>
-                <div className="font-heading font-extrabold text-sm text-[#1D3127]">
-                  Bersepeda ke kampus
-                </div>
-                <p className="text-xs text-[#636B60] mt-0.5">
-                  15 menit &middot; setara &plusmn;1.200 langkah
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-medium text-[#636B60]">Intensitas sedang</div>
-                <div className="w-full h-1.5 rounded-full bg-[#EAE2D6] overflow-hidden">
-                  <div className="h-full w-1/2 rounded-full bg-[#243B2E]" />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleLogQuickActivity(1200, 90, "Bersepeda ke Kampus")}
-              className="w-full py-2.5 px-4 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Catat</span>
-            </button>
-          </div>
-
-          {/* Action 3: Futsal, badminton, jogging */}
-          <div className="p-5 rounded-[1.5rem] bg-[#FAF6F0] border border-[#EBE3D6] flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0">
-                  <Globe className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div>
-                <div className="font-heading font-extrabold text-sm text-[#1D3127]">
-                  Futsal, badminton, jogging
-                </div>
-                <p className="text-xs text-[#636B60] mt-0.5">
-                  30 menit &middot; setara &plusmn;2.500 langkah
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-0.5">
-                <div className="text-[11px] font-medium text-[#636B60]">Intensitas berat</div>
-                <div className="w-full h-1.5 rounded-full bg-[#EAE2D6] overflow-hidden">
-                  <div className="h-full w-full rounded-full bg-[#243B2E]" />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleLogQuickActivity(2500, 180, "Olahraga Sore")}
-              className="w-full py-2.5 px-4 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Catat</span>
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };

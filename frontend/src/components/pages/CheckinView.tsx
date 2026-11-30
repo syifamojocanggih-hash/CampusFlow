@@ -231,7 +231,6 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
               <h3 className="font-heading font-extrabold text-sm text-[#2F3A2E]">
                 Evaluasi Tingkat Stres (24 Jam Terakhir)
               </h3>
-              <span className="text-[11px] text-[#636B60] font-medium">Skala 1 (Tidak Pernah) &ndash; 5 (Sangat Sering)</span>
             </div>
 
             {[
@@ -275,14 +274,6 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
               const screenLabel = numScreen <= 4 ? "Aman (Rendah)" : numScreen <= 7 ? "Moderat" : "Tinggi (Kelelahan)";
               const stressLabel = stressSum <= 10 ? "Rendah (Rileks)" : stressSum <= 15 ? "Sedang (Wajar)" : "Tinggi (Stres)";
 
-              const isOptimal = numSleep >= 7 && numScreen <= 5 && stressSum <= 14;
-              const isWarning = numSleep < 6 || numScreen > 7 || stressSum > 16;
-              const statusBadge = isOptimal
-                ? { label: "Kebugaran Optimal", style: "bg-[#E8DDCF] text-[#2F3A2E] border-[#CFD8C4]" }
-                : isWarning
-                ? { label: "Perlu Pemulihan", style: "bg-[#E8DDCF] text-[#636B60] border-[#E8DDCF]" }
-                : { label: "Waspada Ringan", style: "bg-[#E8DDCF] text-[#2F3A2E] border-[#E8DDCF]" };
-
               return (
                 <div className="bg-[#FAF6F0] rounded-2xl p-4 border border-[#E8DDCF] space-y-3 mt-3">
                   <div className="flex items-center justify-between">
@@ -292,9 +283,6 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
                         Pratinjau Kebugaran &amp; Pemulihan Instan
                       </span>
                     </div>
-                    <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${statusBadge.style}`}>
-                      {statusBadge.label}
-                    </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs">

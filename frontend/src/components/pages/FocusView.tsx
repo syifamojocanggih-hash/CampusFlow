@@ -10,7 +10,6 @@ import {
   Plus,
   Trash2,
   ListTodo,
-  Eye,
   Check,
   ShieldCheck,
   CloudRain,
@@ -76,57 +75,9 @@ export const FocusView: React.FC = () => {
     }
   }, [isTimerRunning]);
 
-const POSTURE_CHECKLIST_KEY = "campusflow_posture_checklist_v1";
-const POSTURE_CHECKLIST_ITEMS = [
-  {
-    id: "eye-level",
-    label: "Bezel atas layar sejajar garis pandang mata (hindari menunduk).",
-  },
-  {
-    id: "shoulder-elbow",
-    label: "Bahu rileks & siku bertumpu membentuk sudut siku-siku (~90°).",
-  },
-  {
-    id: "feet-flat",
-    label: "Kedua telapak kaki menapak rata di lantai secara stabil.",
-  },
-] as const;
-
   // Active Break Incidental Modal State
   const [isActiveBreakOpen, setIsActiveBreakOpen] = useState<boolean>(false);
   const [activeBreakSuccess, setActiveBreakSuccess] = useState<boolean>(false);
-  const [postureChecked, setPostureChecked] = useState<Record<string, boolean>>(() => {
-    try {
-      const raw = localStorage.getItem(POSTURE_CHECKLIST_KEY);
-      if (raw) return JSON.parse(raw) as Record<string, boolean>;
-    } catch {
-      // Ignore
-    }
-    return {};
-  });
-
-  const togglePostureItem = (id: string) => {
-    setPostureChecked((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      try {
-        localStorage.setItem(POSTURE_CHECKLIST_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore
-      }
-      return next;
-    });
-  };
-
-  const resetPostureChecklist = () => {
-    setPostureChecked({});
-    try {
-      localStorage.removeItem(POSTURE_CHECKLIST_KEY);
-    } catch {
-      // Ignore
-    }
-  };
-
-  const postureCheckedCount = POSTURE_CHECKLIST_ITEMS.filter((item) => postureChecked[item.id]).length;
 
   // 1. Task Checklist States (Synced with MySQL /api/v1/focus-tasks, localStorage cache as offline fallback)
   const [tasks, setTasks] = useState<FocusTask[]>(() => loadSavedFocusTasks());
@@ -176,11 +127,6 @@ const POSTURE_CHECKLIST_ITEMS = [
   const noiseSourceRef = useRef<AudioNode | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
 
-  // 3. Ergonomic 20-20-20 Eye Rest Timer State
-  const [isEyeBreakOpen, setIsEyeBreakOpen] = useState<boolean>(false);
-  const [eyeBreakSeconds, setEyeBreakSeconds] = useState<number>(20);
-  const [eyeBreakActive, setEyeBreakActive] = useState<boolean>(false);
-
   // Timer Tick Loop
   useEffect(() => {
     if (!isTimerRunning) return;
@@ -224,21 +170,6 @@ const POSTURE_CHECKLIST_ITEMS = [
       );
     }
   }, [isTimerRunning, secondsRemaining, sessionDurationMins]);
-
-  // Eye Break 20-Second Countdown Loop
-  useEffect(() => {
-    if (!isEyeBreakOpen || !eyeBreakActive) return;
-    const interval = setInterval(() => {
-      setEyeBreakSeconds((prev) => {
-        if (prev <= 1) {
-          setEyeBreakActive(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isEyeBreakOpen, eyeBreakActive]);
 
   // Clean Web Audio on Unmount
   useEffect(() => {
@@ -900,175 +831,6 @@ const POSTURE_CHECKLIST_ITEMS = [
           </button>
         </form>
       </div>
-
-      {/* ========================================================
-          4. SUPPORTING FEATURE 2: ERGONOMICS & ATURAN 20-20-20
-          ======================================================== */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-        {/* Card A: Aturan 20-20-20 (Eye Relaxation) */}
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E8DDCF] shadow-xs flex flex-col justify-between space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center font-bold">
-                <Eye className="w-4 h-4" />
-              </div>
-              <div>
-                <h4 className="font-heading font-extrabold text-sm sm:text-base text-[#2F3A2E]">
-                  Aturan 20-20-20 Istirahat Mata
-                </h4>
-                <span className="text-[10px] text-[#636B60]">Protokol Pencegahan Digital Eye Strain</span>
-              </div>
-            </div>
-            <p className="text-xs text-[#636B60] leading-relaxed">
-              Setiap <strong>20 menit</strong> menatap layar, istirahatkan mata dengan memandang objek sejauh <strong>20 kaki (6 meter)</strong> selama <strong>20 detik</strong>.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setEyeBreakSeconds(20);
-              setEyeBreakActive(true);
-              setIsEyeBreakOpen(true);
-            }}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#E8DDCF] hover:bg-[#CFD8C4] active:bg-[#CFD8C4] text-[#2F3A2E] font-extrabold text-xs transition-all flex items-center justify-center gap-2 shadow-2xs cursor-pointer"
-          >
-            <Eye className="w-4 h-4" />
-            <span>Mulai Jeda Mata 20 Detik</span>
-          </button>
-        </div>
-
-        {/* Card B: Checklist Postur Ergonomis (Interaktif Mandiri) */}
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E8DDCF] shadow-xs flex flex-col justify-between space-y-3">
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center font-bold">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="font-heading font-extrabold text-sm sm:text-base text-[#2F3A2E]">
-                    Checklist Postur Belajar Nyaman
-                  </h4>
-                  <span className="text-[10px] text-[#636B60]">
-                    Cek mandiri sebelum mulai fokus (tanpa kamera)
-                  </span>
-                </div>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
-                  postureCheckedCount === POSTURE_CHECKLIST_ITEMS.length
-                    ? "bg-[#CFD8C4] text-[#2F3A2E]"
-                    : "bg-[#FAF6F0] text-[#636B60] border border-[#E8DDCF]"
-                }`}
-              >
-                {postureCheckedCount}/{POSTURE_CHECKLIST_ITEMS.length}
-              </span>
-            </div>
-
-            <div className="space-y-1.5 text-xs pt-1">
-              {POSTURE_CHECKLIST_ITEMS.map((item) => {
-                const checked = Boolean(postureChecked[item.id]);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => togglePostureItem(item.id)}
-                    className={`w-full flex items-start gap-2.5 text-left px-2.5 py-2 rounded-xl border transition-colors cursor-pointer ${
-                      checked
-                        ? "bg-[#F3F6EE] border-[#BCC8AE] text-[#2F3A2E]"
-                        : "bg-white hover:bg-[#FAF6F0] border-transparent text-[#636B60]"
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                        checked
-                          ? "bg-[#2F3A2E] border-[#2F3A2E] text-white"
-                          : "border-[#C7BBA9] bg-white"
-                      }`}
-                    >
-                      {checked && <Check className="w-3 h-3 stroke-[2.5]" />}
-                    </span>
-                    <span className={checked ? "font-semibold" : ""}>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="pt-2 text-[11px] text-[#636B60] flex items-center justify-between border-t border-[#E8DDCF]">
-            <span>
-              {postureCheckedCount === POSTURE_CHECKLIST_ITEMS.length
-                ? "Postur ergonomis siap — aman lanjut belajar."
-                : "Centang poin di atas untuk memastikan posisi duduk nyaman."}
-            </span>
-            {postureCheckedCount > 0 && (
-              <button
-                type="button"
-                onClick={resetPostureChecklist}
-                className="text-[#2F3A2E] font-bold hover:underline flex items-center gap-1 cursor-pointer shrink-0 ml-2"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================
-          6. MODAL JEDA MATA 20 DETIK (20-20-20 Rule Modal)
-          ======================================================== */}
-      {isEyeBreakOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 text-center space-y-5 shadow-2xl border border-[#E8DDCF]">
-            <div className="w-16 h-16 rounded-3xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center mx-auto shadow-sm">
-              <Eye className="w-8 h-8" />
-            </div>
-
-            <div>
-              <h3 className="font-heading font-extrabold text-xl text-[#2F3A2E]">
-                Jeda Istirahat Mata (20 Detik)
-              </h3>
-              <p className="text-xs text-[#636B60] mt-1.5 max-w-xs mx-auto leading-relaxed">
-                Tatap objek di luar jendela atau sudut terjauh ruangan (~6 meter). Biarkan otot fokus mata beristirahat.
-              </p>
-            </div>
-
-            {/* Countdown Display */}
-            <div className="py-2">
-              <div className="font-heading font-extrabold text-5xl text-[#2F3A2E] tabular-nums">
-                {eyeBreakSeconds}s
-              </div>
-              <p className="text-[11px] text-[#636B60] mt-1 font-semibold">
-                {eyeBreakSeconds > 0
-                  ? "Kedipkan mata perlahan & tarik napas dalam..."
-                  : "Mata Anda telah kembali segar! ✨"}
-              </p>
-            </div>
-
-            <div className="flex gap-2 justify-center pt-2">
-              {eyeBreakSeconds === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setIsEyeBreakOpen(false)}
-                  className="py-3 px-6 rounded-2xl bg-[#E8DDCF] hover:bg-[#CFD8C4] active:bg-[#CFD8C4] text-[#2F3A2E] font-extrabold text-xs transition-colors shadow-xs"
-                >
-                  Kembali Belajar
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsEyeBreakOpen(false)}
-                  className="py-2.5 px-5 rounded-2xl bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] font-bold text-xs transition-colors"
-                >
-                  Tutup Saja
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ========================================================
           8. ACTIVE BREAK 2-MINUTE ON-DEMAND MODAL
