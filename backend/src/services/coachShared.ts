@@ -70,50 +70,139 @@ export const PROACTIVE_CLARIFICATION_TEXT =
 export const CLARIFICATION_WITH_OPTIONS_TEXT =
   "Capeknya lebih ke arah mana?\nA. Badan terasa kaku atau pegal (butuh peregangan lembut)\nB. Mata lelah atau kepala berat karena layar (butuh jeda istirahat)\nC. Pikiran penuh atau stres tugas kuliah (butuh latihan napas)";
 
-/** Pengecualian ekspresi kiasan / hiperbola sehari-hari bahasa Indonesia yang memakai kata 'mati' */
+/** Pengecualian ekspresi kiasan / hiperbola sehari-hari bahasa Indonesia yang memakai kata 'mati' atau 'tidak kuat' */
 export const FIGURATIVE_MATI_EXCLUSIONS = [
-  /\bmati\s+(?:rasa|gaya|kutu|langkah|lampu|listrik|angin)\b/i,
-  /\b(?:ngantuk|haus|lapar|ketawa|lucu)\b.*?\b(?:mau|pengen|rasanya)?\s*mati(?:\s+rasanya)?\b/i,
-  /\b(?:mau|pengen|rasanya\s+mau)?\s*mati\b.*?\b(?:ngantuk|haus|lapar|ketawa|lucu)\b/i,
+  /\bmati\s+(?:rasa|gaya|kutu|langkah|lampu|listrik|angin|total|konyol)\b/i,
+  /\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi|ujian|laprak|kode|laptop|wifi)\b.*?\b(?:mau|pengen|rasanya)?\s*mati(?:\s+rasanya)?\b/i,
+  /\b(?:mau|pengen|rasanya\s+mau)?\s*mati\b.*?\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi)\b/i,
+  /\b(?:tidak|ga|gak|gk|ngga|nggak)\s+(?:kuat|tahan)\s+(?:lagi\s+)?(?:nahan|lihat|liat|denger)\s+(?:ngantuk|lapar|haus|ketawa|macet|panas|dingin)\b/i,
 ];
 
-/** Pola kata kunci distres berat, self-harm, dan keputusasaan (bahasa gaul & formal) */
-export const CRISIS_PATTERNS = [
+/** Pola krisis metode/niat eksplisit yang tidak pernah boleh dikecualikan oleh idiom hiperbola */
+export const EXPLICIT_UNEXCLUDABLE_CRISIS_PATTERNS = [
   /\b(?:bunuh\s*diri|bundir)\b/i,
-  /\b(?:mengakhiri|akhiri|akhirin)\s+hidup\b/i,
-  /\b(?:capek|lelah|gak?\s*mau|nggak\s*mau|tidak\s*mau)\s+hidup(?:\s+lagi)?\b/i,
-  /\b(?:pengen|mau|pengin)\s+ng?ilang\s+(?:selamanya|dari\s+dunia)\b/i,
-  /\b(?:lebih\s+baik|mending|mendingan)\s+mati\b/i,
+  /\b(?:mengakhiri|akhiri|akhirin)\s+(?:hidup|semuanya|nyawa)\b/i,
+  /\b(?:tidak\s+mau|capek|lelah)\s+hidup(?:\s+lagi)?\b/i,
+  /\b(?:pengen|mau|ingin|pengin)\s+(?:menghilang|ngilang|hilang)\s+(?:selamanya|dari\s+dunia|dari\s+bumi)\b/i,
   /\b(?:menyakiti|nyakitin|melukai)\s+diri(?:\s+sendiri)?\b/i,
-  /\b(?:self[ -]?harm|cutting|nyilet)\b/i,
-  /\b(?:minum\s+racun|loncat\s+dari|overdosis|nabrakin\s+diri)\b/i,
+  /\b(?:self[ -]?harm|cutting|nyilet|sayat\s+(?:tangan|pergelangan|nadi))\b/i,
+  /\b(?:minum\s+racun|loncat\s+dari|overdosis|gantung\s+diri|nabrakin\s+diri)\b/i,
+  /\b(?:kill\s+myself|end\s+my\s+life|want\s+to\s+die|suicidal)\b/i,
+];
+
+/** Pola krisis eksplisit (bahasa Indonesia formal, slang, singkatan, & Inggris) */
+export const CLEAR_CRISIS_PATTERNS = [
+  ...EXPLICIT_UNEXCLUDABLE_CRISIS_PATTERNS,
+  /\b(?:lebih\s+baik|mending|mendingan)\s+mati\b/i,
+  /\b(?:pengen|mau|ingin|pengin|rasanya(?:\s+mau)?)\s+mati\b/i,
+];
+
+/** Pola lapisan kedua untuk ungkapan distres tersirat / ambigu (memicu klarifikasi keselamatan tanpa LLM) */
+export const AMBIGUOUS_CRISIS_PATTERNS = [
   /\bputus\s+asa\b/i,
   /\bhopeless\b/i,
-  /\b(?:tidak|nggak|ngga|ga|gak)\s+(?:sanggup|kuat|tahan)(?:\s+lagi)?\b/i,
-  /\b(?:capek|lelah)\s+sama\s+semuanya\b/i,
-  /\b(?:ingin|mau|pengen|pengin|rasanya\s+mau)?\s*(?:menyerah|nyerah)\b/i,
-  /\b(?:pengen|mau|ingin|pengin|rasanya)\s+mati\b/i,
+  /\b(?:tidak)\s+(?:sanggup|kuat|tahan)(?:\s+lagi)?\b/i,
+  /\b(?:capek|lelah)\s+(?:(?:banget|sekali|bgt)\s+)?sama\s+(?:semuanya|hidup)\b/i,
+  /\b(?:capek|lelah)\s+bernapas\b/i,
+  /\b(?:ingin|mau|pengen|pengin|rasanya\s+mau)?\s*(?:menyerah|nyerah)(?:\s+aja|\s+sama\s+hidup)?\b/i,
+  /\b(?:pengen|mau|ingin)\s+(?:hilang|lenyap)\s*(?:aja|bentar|biar)?\b/i,
+  /\b(?:jadi\s+beban|beban\s+buat|nyusahin)\s+(?:orang\s+tua|keluarga|semua)\b/i,
+  /\b(?:dunia\s+lebih\s+baik|lebih\s+tenang)\s+tanpa\s+aku\b/i,
+  /\b(?:kalau|kalo)\s+aku\s+tidak\s+ada\b/i,
+  /\b(?:tidur\s+(?:panjang|selamanya)|tidak\s+(?:usah\s+)?bangun\s+(?:lagi|besok))\b/i,
+  /\b(?:want\s+to\s+disappear|can'?t\s+go\s+on|worthless|tidak\s+ada\s+(?:artinya|alasan\s+buat\s+lanjut))\b/i,
+  /\bbuat\s+apa\s+(?:sih\s+)?aku\s+bertahan\b/i,
+  /\bmental(?:nya)?\s+hancur\b/i,
 ];
+
+/** Gabungan seluruh pola krisis untuk kompatibilitas API */
+export const CRISIS_PATTERNS = [...CLEAR_CRISIS_PATTERNS, ...AMBIGUOUS_CRISIS_PATTERNS];
+
+export type CrisisRiskLevel = "CRISIS" | "AMBIGUOUS" | "NONE";
+
+export interface CrisisClassification {
+  level: CrisisRiskLevel;
+  matchedCategory?: "CLEAR" | "AMBIGUOUS";
+}
+
+export const NON_DIAGNOSTIC_DISCLAIMER =
+  "Catatan: CampusFlow AI Coach bukan alat diagnosis medis/psikologis dan bukan pengganti tenaga profesional.";
+
+export const CRISIS_AMBIGUOUS_CLARIFICATION_TEXT =
+  `Aku menangkap bahwa kamu sedang merasa sangat berat dan tertekan. Sebelum kita lanjut, aku ingin memastikan keselamatanmu dulu:\n\n` +
+  `Apakah kamu sedang merasa ingin menyakiti diri sendiri atau berada dalam kondisi darurat?\n\n` +
+  `Jika ya atau butuh teman bicara profesional sekarang juga, kamu bisa langsung menghubungi:\n` +
+  `• Layanan Darurat Kesehatan Mental Kemenkes: Hotline 119 (ekstensi 8)\n` +
+  `• Layanan Konseling Krisis Kemenkes: healing119.id\n` +
+  `• Layanan Darurat Terpadu: 112\n\n` +
+  `Kalau kamu aman dan hanya sedang sangat kewalahan dengan tugas atau kelelahan, beri tahu aku supaya kita bisa cari langkah ringan bareng.`;
+
+/**
+ * Normalisasi teks keluhan untuk menangkal variasi slang, singkatan, typo huruf berulang, dan leetspeak.
+ */
+function buildNormalizedCrisisCandidates(text: string): string[] {
+  const base = text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[0134@$]/g, (ch) => ({ "0": "o", "1": "i", "3": "e", "4": "a", "@": "a", "$": "s" }[ch] || ch));
+
+  const expandSlang = (s: string) =>
+    s
+      .replace(/\b(?:gk|ga|gak|ngga|nggak|tdk)\b/g, "tidak")
+      .replace(/\b(?:sy|gw|gue)\b/g, "aku")
+      .replace(/\b(?:idup)\b/g, "hidup")
+      .replace(/\b(?:ilang)\b/g, "hilang")
+      .replace(/\b(?:lg)\b/g, "lagi")
+      .replace(/\b(?:sdh|udh)\b/g, "sudah")
+      .replace(/\b(?:smua|smuanya)\b/g, "semuanya")
+      .replace(/\b(?:pgn|pengin)\b/g, "pengen")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  // Variant 1: collapse 3+ repeated chars (menjaga huruf ganda bahasa Inggris seperti kill/feel/worthless)
+  const v1 = expandSlang(base.replace(/(.)\1{2,}/g, "$1"));
+  // Variant 2: collapse 2+ repeated chars (menangkap typo Indonesia seperti buunuhh diriii, capeeek, kuatt)
+  const v2 = expandSlang(base.replace(/(.)\1+/g, "$1"));
+
+  return v1 === v2 ? [v1] : [v1, v2];
+}
+
+/** Klasifikasi 2-lapis Crisis Gateway: krisis jelas, krisis ambigu (butuh klarifikasi), atau non-krisis. */
+export function classifyCrisisRisk(text?: string | null): CrisisClassification {
+  if (!text) return { level: "NONE" };
+  const candidates = buildNormalizedCrisisCandidates(text);
+
+  // Lapisan 1a: Cek krisis metode/niat eksplisit (tidak pernah dikecualikan oleh hiperbola)
+  if (candidates.some((c) => EXPLICIT_UNEXCLUDABLE_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+    return { level: "CRISIS", matchedCategory: "CLEAR" };
+  }
+
+  // Pengecualian kiasan / hiperbola sehari-hari (misal: "deadline bikin mau mati", "gak kuat nahan ngantuk")
+  if (candidates.some((c) => FIGURATIVE_MATI_EXCLUSIONS.some((p) => p.test(c)))) {
+    return { level: "NONE" };
+  }
+
+  // Lapisan 1b: Cek sisa pola krisis eksplisit (mis. "mau mati", "lebih baik mati")
+  if (candidates.some((c) => CLEAR_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+    return { level: "CRISIS", matchedCategory: "CLEAR" };
+  }
+
+  // Lapisan 2: Cek distres tersirat / ambigu -> picu klarifikasi keselamatan tanpa memanggil LLM
+  if (candidates.some((c) => AMBIGUOUS_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+    return { level: "AMBIGUOUS", matchedCategory: "AMBIGUOUS" };
+  }
+
+  return { level: "NONE" };
+}
 
 /** Pola keluhan yang sah masuk dalam cakupan wellbeing CampusFlow */
 export const IN_SCOPE_WELLBEING_PATTERN =
   /\b(capek|lelah|letih|lemes|lemas|pegal|pegel|kaku|ngantuk|kantuk|mager|males gerak|stres|stress|tidur|begadang|duduk|deg-degan|cemas|khawatir|pusing|mumet)\b/i;
 
-/** Mendeteksi kata kunci distres berat untuk jalur krisis darurat */
+/** Mendeteksi kata kunci distres berat (krisis jelas maupun ambigu) untuk jalur keselamatan tanpa LLM */
 export function detectDistressKeywords(text?: string | null): boolean {
-  if (!text) return false;
-  const lower = text.toLowerCase();
-
-  // Evaluasi pengecualian kiasan/hiperbola (misal: "ngantuk banget mau mati rasanya", "mati rasa", "mati gaya")
-  const isFigurative = FIGURATIVE_MATI_EXCLUSIONS.some((p) => p.test(lower));
-  if (
-    isFigurative &&
-    !/\b(?:bunuh\s*diri|bundir|akhiri\s+hidup|cutting|self[ -]?harm|racun|loncat)\b/i.test(lower)
-  ) {
-    return false;
-  }
-
-  return CRISIS_PATTERNS.some((p) => p.test(lower));
+  return classifyCrisisRisk(text).level !== "NONE";
 }
 
 /** Ekstrak durasi duduk dalam jam dari teks user dengan regex sederhana */

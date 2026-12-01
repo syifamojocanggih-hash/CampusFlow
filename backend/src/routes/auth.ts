@@ -4,8 +4,30 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { signAuthToken } from "../middleware/auth.ts";
+import { createRateLimiter } from "../middleware/rateLimit.ts";
 
 export const authRouter = Router();
+
+export const authLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 10,
+  keyPrefix: "auth-login",
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const email =
+      typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    return `${ip}:${email}`;
+  },
+  message: "Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.",
+});
+
+export const authRegisterLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 10,
+  keyPrefix: "auth-register",
+  message: "Terlalu banyak percobaan registrasi. Coba lagi dalam 15 menit.",
+});
 
 const registerSchema = z.object({
   name: z.string().min(2).max(100),
@@ -49,7 +71,7 @@ function sanitizeUser(user: {
   };
 }
 
-authRouter.post("/register", async (req, res) => {
+authRouter.post("/register", authRegisterLimiter, async (req, res) => {
   const body = registerSchema.parse(req.body);
   const normalizedEmail = body.email.trim().toLowerCase();
   const passwordHash = await bcrypt.hash(body.password, 10);
@@ -90,7 +112,7 @@ authRouter.post("/register", async (req, res) => {
   sendSuccess(res, { token, user: sanitizeUser(user) }, 201);
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", authLoginLimiter, async (req, res) => {
   const body = loginSchema.parse(req.body);
   const normalizedEmail = body.email.trim().toLowerCase();
   const user = await prisma.user.findUnique({

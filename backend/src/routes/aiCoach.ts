@@ -16,10 +16,11 @@ import {
 } from "../services/ollamaCoach.ts";
 import {
   ALL_OFFICIAL_MOVEMENT_OPTIONS,
+  classifyCrisisRisk,
+  CRISIS_AMBIGUOUS_CLARIFICATION_TEXT,
   detectAcademicOrFollowupQuery,
   detectClarificationChoice,
   detectConversationalGreeting,
-  detectDistressKeywords,
   detectMovementChoice,
   getAlternativeMovementOptions,
   getJakartaDateString,
@@ -105,8 +106,22 @@ aiCoachRouter.post(
     chatHistory = parsedBody.data.chatHistory ?? [];
   }
 
-  // 1. Jalur krisis tetap dicek paling awal
-  const isCrisis = detectDistressKeywords(userNotes);
+  // 1. Jalur krisis tetap dicek paling awal (tanpa memanggil LLM; tetap jalan meski AI server down)
+  const crisisAssessment = classifyCrisisRisk(userNotes);
+  const isCrisis = crisisAssessment.level !== "NONE";
+
+  if (crisisAssessment.level === "AMBIGUOUS" && !clarificationChoice) {
+    sendSuccess(
+      res,
+      {
+        diagnosisSummary: CRISIS_AMBIGUOUS_CLARIFICATION_TEXT,
+        generationSource: "CRISIS_CLARIFICATION_BYPASS",
+        escalationFlag: true,
+      },
+      200
+    );
+    return;
+  }
 
   // 1b. Sapaan ringan atau ucapan terima kasih tanpa keluhan -> balas ramah tanpa resep klinis
   if (!isCrisis && userNotes && !clarificationChoice && !movementChoice) {

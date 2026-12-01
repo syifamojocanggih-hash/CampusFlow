@@ -44,6 +44,15 @@ const envSchema = z.object({
 
 export const env = envSchema.parse(process.env);
 
+if (
+  process.env.NODE_ENV === "production" &&
+  (env.JWT_SECRET === "campusflow_dev_secret_key_change_in_prod" || env.JWT_SECRET.length < 32)
+) {
+  throw new Error(
+    "[CampusFlow Security] JWT_SECRET wajib disetel secara eksplisit (min. 32 karakter) di environment production."
+  );
+}
+
 export const allowedCorsOrigins = env.CORS_ORIGIN.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

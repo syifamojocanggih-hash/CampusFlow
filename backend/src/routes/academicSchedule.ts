@@ -18,6 +18,7 @@ import {
   parseSchedulePdf,
   scheduleItemSchema as parsedScheduleItemSchema,
 } from "../services/scheduleParser.ts";
+import { validateUploadedFileMagicBytes } from "../services/fileValidation.ts";
 
 export const scheduleRouter = Router();
 
@@ -76,6 +77,11 @@ scheduleRouter.post(
 
       const apiKey = (req.headers["x-gemini-api-key"] as string) || undefined;
       const mimeType = req.file?.mimetype || req.body?.mimeType || "application/pdf";
+      validateUploadedFileMagicBytes(buffer, {
+        mimeType,
+        filename: req.file?.originalname || req.body?.fileName || req.body?.filename,
+        allowImages: true,
+      });
       const parseResult = await parseSchedulePdf(buffer, { apiKey, mimeType });
       const summary = computeScheduleSummary(parseResult.items);
 
@@ -302,6 +308,14 @@ async function handleKrsProcessing(
         "VALIDATION_ERROR",
         "Unggah file dokumen KRS (.pdf/.txt) atau sertakan teks jadwal perkuliahan pada payload."
       );
+    }
+
+    if (buffer) {
+      validateUploadedFileMagicBytes(buffer, {
+        mimeType,
+        filename,
+        allowImages: false,
+      });
     }
 
     const geminiApiKey =

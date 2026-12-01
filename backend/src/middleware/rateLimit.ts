@@ -6,6 +6,7 @@ export interface RateLimiterOptions {
   keyPrefix: string;
   message?: string;
   keyGenerator?: (req: Request) => string;
+  skipSuccessfulRequests?: boolean;
 }
 
 interface BucketEntry {
@@ -36,13 +37,24 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
       : req.ip || req.socket.remoteAddress || "unknown";
     const key = `${options.keyPrefix}:${identifier}`;
 
+    const attachSuccessSkip = (entry: BucketEntry) => {
+      if (!options.skipSuccessfulRequests) return;
+      res.once("finish", () => {
+        if (res.statusCode < 400 && entry.count > 0) {
+          entry.count -= 1;
+        }
+      });
+    };
+
     const existing = buckets.get(key);
     if (!existing || existing.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+      const entry = { count: 1, resetAt: now + options.windowMs };
+      buckets.set(key, entry);
+      attachSuccessSkip(entry);
       // Bersihkan entri kedaluwarsa secara berkala agar memori tetap ringan
       if (buckets.size > 500) {
-        for (const [k, entry] of buckets.entries()) {
-          if (entry.resetAt <= now) buckets.delete(k);
+        for (const [k, b] of buckets.entries()) {
+          if (b.resetAt <= now) buckets.delete(k);
         }
       }
       next();
@@ -65,6 +77,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
     }
 
     existing.count += 1;
+    attachSuccessSkip(existing);
     next();
   };
 

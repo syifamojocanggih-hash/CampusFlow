@@ -1065,6 +1065,9 @@ export const CoachView: React.FC<CoachViewProps> = () => {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+            <p className="text-[10px] text-[#636B60] text-center mt-2">
+              CampusFlow AI Coach &amp; skor PSS-4 bukan alat diagnosis medis/psikologis dan bukan pengganti tenaga profesional.
+            </p>
           </div>
           </div>
           </div>

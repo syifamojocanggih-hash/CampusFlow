@@ -378,8 +378,23 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
     void initVision();
 
+    const handlePageExit = () => {
+      stopCamera();
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopCamera();
+      }
+    };
+    window.addEventListener("pagehide", handlePageExit);
+    window.addEventListener("beforeunload", handlePageExit);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     return () => {
       isMounted = false;
+      window.removeEventListener("pagehide", handlePageExit);
+      window.removeEventListener("beforeunload", handlePageExit);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       stopCamera();
       if (landmarkerRef.current) {
         landmarkerRef.current.close();
@@ -390,6 +405,16 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
   // Camera Management
   const isStartingCameraRef = useRef<boolean>(false);
+  const cameraMaxTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const armCameraMaxDurationTimer = () => {
+    if (cameraMaxTimeoutRef.current) {
+      clearTimeout(cameraMaxTimeoutRef.current);
+    }
+    cameraMaxTimeoutRef.current = setTimeout(() => {
+      stopCamera();
+    }, 120_000);
+  };
 
   const startCamera = async () => {
     if (isStartingCameraRef.current) return;
@@ -424,6 +449,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
       streamRef.current = stream;
       setIsCameraActive(true);
+      armCameraMaxDurationTimer();
       if (videoRef.current) {
         const video = videoRef.current;
         video.srcObject = stream;
@@ -458,6 +484,10 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   };
 
   const stopCamera = () => {
+    if (cameraMaxTimeoutRef.current) {
+      clearTimeout(cameraMaxTimeoutRef.current);
+      cameraMaxTimeoutRef.current = null;
+    }
     if (animationFrameIdRef.current) {
       cancelAnimationFrame(animationFrameIdRef.current);
       animationFrameIdRef.current = null;
@@ -882,8 +912,9 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     sound.playBreakUnlocked();
     setIsBreakLocked(false);
     void osScreenLock.unlock(verificationType);
-    if (demoMode) {
+    if (demoMode || !sessionActive) {
       setSessionActive(false);
+      stopCamera();
     }
     setBreakSuccessToast(true);
     setSittingSeconds(0);
