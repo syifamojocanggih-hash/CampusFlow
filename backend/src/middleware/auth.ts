@@ -6,6 +6,8 @@ import { AppError } from "../lib/response.ts";
 export interface AuthJwtPayload {
   sub: string;
   email: string;
+  isDemo?: boolean;
+  demoSessionId?: string;
 }
 
 export interface AuthenticatedRequest extends Request {

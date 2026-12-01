@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import test, { after, before, describe } from "node:test";
+import { getLocalDateKey, getLocalDayOfWeek } from "../../../shared/date/localDate.ts";
 import { createApp } from "../app.ts";
 import { prisma } from "../lib/prisma.ts";
 import { signAuthToken } from "../middleware/auth.ts";
@@ -68,7 +69,7 @@ describe("Kelengkapan Endpoint Backend & Integrasi PRD v4.0", () => {
   });
 
   test("POST /burnout/calculate-today & GET /burnout/history: menghitung dan mengembalikan riwayat tren burnout", async () => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalDateKey();
     const calcRes = await fetch(`${baseUrl}/burnout/calculate-today`, {
       method: "POST",
       headers: {
@@ -133,7 +134,7 @@ describe("Kelengkapan Endpoint Backend & Integrasi PRD v4.0", () => {
   });
 
   test("PATCH /schedule/:id & DELETE /schedule/:id: memperbarui jadwal, sinkronisasi classType, dan hitung ulang burnout", async () => {
-    const todayDow = new Date().getDay() === 0 ? 7 : new Date().getDay();
+    const todayDow = getLocalDayOfWeek();
     const createRes = await fetch(`${baseUrl}/schedule`, {
       method: "POST",
       headers: {
@@ -198,7 +199,7 @@ describe("Kelengkapan Endpoint Backend & Integrasi PRD v4.0", () => {
   });
 
   test("POST /wellbeing/checkin + GET /wellbeing/today & /history: mencatat & membaca log wellbeing", async () => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalDateKey();
     const postRes = await fetch(`${baseUrl}/wellbeing/checkin`, {
       method: "POST",
       headers: {

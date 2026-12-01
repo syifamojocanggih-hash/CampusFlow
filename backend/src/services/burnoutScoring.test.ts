@@ -56,8 +56,21 @@ describe("Burnout Scoring Service (PRD v4.0)", () => {
     assert.equal(calculateExamProximityPenalty(null, new Date("2026-12-10T00:00:00.000Z")), 0);
     assert.equal(calculateExamProximityPenalty(undefined, new Date("2026-12-10T00:00:00.000Z")), 0);
 
-    // Perbedaan jam (23:59:59 sehari sebelum ujian) harus tetap dihitung H-1 (+3.0), bukan H-0
-    assert.equal(calculateExamProximityPenalty("2026-12-15", new Date("2026-12-14T23:59:59.000Z")), 3.0);
+    // Perbedaan jam: 23:59:59 WIB sehari sebelum ujian (16:59:59 UTC) harus tetap H-1 (+3.0)
+    assert.equal(
+      calculateExamProximityPenalty("2026-12-15", new Date("2026-12-14T16:59:59.000Z"), "Asia/Jakarta"),
+      3.0
+    );
+    // Pergantian tepat tengah malam WIB (17:00:00 UTC) memasuki H-0 (+4.0)
+    assert.equal(
+      calculateExamProximityPenalty("2026-12-15", new Date("2026-12-14T17:00:00.000Z"), "Asia/Jakarta"),
+      4.0
+    );
+    // Zona waktu UTC pada 23:59:59 UTC masih H-1 (+3.0)
+    assert.equal(
+      calculateExamProximityPenalty("2026-12-15", new Date("2026-12-14T23:59:59.000Z"), "UTC"),
+      3.0
+    );
   });
 
   it("calculateAcademicLoadScore: mengintegrasikan kurva eskalasi dinamis dan fallback data lama tanpa examDate", () => {

@@ -16,6 +16,7 @@ import {
   MessageSquare,
   X,
 } from "lucide-react";
+import { getZonedDateParts } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { useAutoSleep } from "@/utils/autoSleepTracker";
@@ -119,9 +120,10 @@ function formatSessionDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${d.getDate()} ${months[d.getMonth()]} · ${hh}.${mm}`;
+  const p = getZonedDateParts(d);
+  const hh = String(p.hour).padStart(2, "0");
+  const mm = String(p.minute).padStart(2, "0");
+  return `${p.day} ${months[p.month - 1]} · ${hh}.${mm}`;
 }
 
 function renderInlineBold(text: string): React.ReactNode[] {
@@ -314,14 +316,14 @@ export const CoachView: React.FC<CoachViewProps> = () => {
   }, [isFullChatMode]);
 
   const sessionTimestampLabel = React.useMemo(() => {
-    const now = new Date();
+    const p = getZonedDateParts(new Date());
     const months = [
       "JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI",
       "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER",
     ];
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    return `${now.getDate()} ${months[now.getMonth()]} · ${hh}.${mm}`;
+    const hh = String(p.hour).padStart(2, "0");
+    const mm = String(p.minute).padStart(2, "0");
+    return `${p.day} ${months[p.month - 1]} · ${hh}.${mm}`;
   }, []);
 
   const handleResetSession = () => {

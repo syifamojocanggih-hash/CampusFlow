@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DominantMediator } from "../../../shared/contracts/index.ts";
+import { getLocalDateKey, getZonedDateParts } from "../../../shared/date/localDate.ts";
 import type { AllowedRanges } from "./ollamaCoach.ts";
 
 /**
@@ -590,26 +591,10 @@ export function getSystemJakartaTime(customDate?: Date | string | number | null)
   } else {
     now = new Date();
   }
-  const timeFormatter = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  const hourFormatter = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "numeric",
-    hour12: false,
-  });
-  const minuteFormatter = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    minute: "numeric",
-    hour12: false,
-  });
-
-  const timeStr = `${timeFormatter.format(now)} WIB`;
-  const hour = parseInt(hourFormatter.format(now), 10);
-  const minute = parseInt(minuteFormatter.format(now), 10);
+  const parts = getZonedDateParts(now, "Asia/Jakarta");
+  const hour = parts.hour;
+  const minute = parts.minute;
+  const timeStr = `${String(hour).padStart(2, "0")}.${String(minute).padStart(2, "0")} WIB`;
 
   let period: "pagi" | "siang" | "sore" | "malam" = "malam";
   if (hour >= 4 && hour < 11) {
@@ -705,13 +690,7 @@ export const ALL_OFFICIAL_MOVEMENT_OPTIONS: string[] = Array.from(
 
 /** Mendapatkan tanggal dalam format YYYY-MM-DD sesuai zona waktu Asia/Jakarta */
 export function getJakartaDateString(date: Date | string | number): string {
-  const d = date instanceof Date ? date : new Date(date);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
+  return getLocalDateKey(date, "Asia/Jakarta");
 }
 
 export function getMovementOptionsForMediator(

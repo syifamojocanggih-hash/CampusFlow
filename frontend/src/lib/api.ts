@@ -25,6 +25,11 @@ import type {
   SleepDetectionSource,
 } from "@/types";
 import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  setDefaultTimeZone,
+} from "../../../shared/date/localDate.ts";
+import {
   uploadKrsPdfPreview as uploadKrsPdfHelper,
   confirmKrsSchedules as confirmKrsSchedulesHelper,
   parseKrsText as parseKrsTextHelper,
@@ -155,9 +160,12 @@ class ApiClient {
           // ignore
         }
       }
+      setDefaultTimeZone(user.data.timezone);
       return user;
     }
-    return this.request<UserResponse>("/users/me");
+    const res = await this.request<UserResponse>("/users/me");
+    setDefaultTimeZone(res.data?.timezone);
+    return res;
   }
 
   async login(email: string, password: string): Promise<UserResponse> {
@@ -197,6 +205,7 @@ class ApiClient {
     });
     this.setToken(res.data.token);
     localStorage.setItem("cf_user_profile", JSON.stringify(res.data.user));
+    setDefaultTimeZone(res.data.user?.timezone);
     return { data: res.data.user, meta: res.meta } as UserResponse;
   }
 
@@ -222,6 +231,7 @@ class ApiClient {
     });
     this.setToken(res.data.token);
     localStorage.setItem("cf_user_profile", JSON.stringify(res.data.user));
+    setDefaultTimeZone(res.data.user?.timezone);
     return { data: res.data.user, meta: res.meta } as UserResponse;
   }
 
@@ -234,6 +244,7 @@ class ApiClient {
       method: "POST",
     });
     this.setToken(res.data.token);
+    setDefaultTimeZone(res.data.user?.timezone);
     return { data: res.data.user, meta: res.meta } as UserResponse;
   }
 
@@ -249,6 +260,9 @@ class ApiClient {
     }
     const updated = { ...currentData, ...payload };
     localStorage.setItem("cf_user_profile", JSON.stringify(updated));
+    if (updated.timezone) {
+      setDefaultTimeZone(updated.timezone);
+    }
     if (USE_MOCK) {
       return updated;
     }
@@ -256,6 +270,7 @@ class ApiClient {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+    setDefaultTimeZone(res.data?.timezone);
     return res.data;
   }
 
@@ -323,8 +338,8 @@ class ApiClient {
     if (USE_MOCK) {
       return {
         data: {
-          logDate: new Date().toISOString().slice(0, 10),
-          dayOfWeek: new Date().getDay() === 0 ? 7 : new Date().getDay(),
+          logDate: getLocalDateKey(),
+          dayOfWeek: getLocalDayOfWeek(),
           user: {
             id: MOCK_USER.data.id,
             name: MOCK_USER.data.name,
@@ -462,7 +477,7 @@ class ApiClient {
   async getTodayWellbeing(): Promise<{ data: { logDate: string; checkedInToday: boolean; log: unknown }; meta: unknown }> {
     if (USE_MOCK) {
       return {
-        data: { logDate: new Date().toISOString().split("T")[0], checkedInToday: true, log: null },
+        data: { logDate: getLocalDateKey(), checkedInToday: true, log: null },
         meta: { timestamp: new Date().toISOString(), version: "v1.0" },
       };
     }
@@ -491,7 +506,7 @@ class ApiClient {
       return {
         data: {
           autoSleep: {
-            logDate: payload.logDate || new Date().toISOString().slice(0, 10),
+            logDate: payload.logDate || getLocalDateKey(),
             sleepHours: payload.sleepHours ?? 7.3,
             sleepQualityScore: 5,
             bedTime: payload.bedTime || "23:15",
@@ -709,7 +724,7 @@ class ApiClient {
     if (USE_MOCK) {
       return {
         data: {
-          logDate: new Date().toISOString().split("T")[0],
+          logDate: getLocalDateKey(),
           totalScreenTimeMins: 320,
           sleepHours: 7.0,
           academicLoadScore: 7.5,

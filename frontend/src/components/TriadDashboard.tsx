@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { getLocalDayOfWeek, getZonedDateParts } from "../../../shared/date/localDate.ts";
 import {
   Moon,
   BookOpen,
@@ -90,8 +91,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   const [isConfirmingKrs, setIsConfirmingKrs] = useState<boolean>(false);
 
   const realTodayDayOfWeek = useMemo(() => {
-    const d = new Date().getDay();
-    return d === 0 ? 7 : d;
+    return getLocalDayOfWeek();
   }, []);
   const [selectedDayFilter, setSelectedDayFilter] = useState<number | "ALL">(realTodayDayOfWeek);
 
@@ -118,14 +118,14 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   // Auto-detect based on user's real local time (06:00 - 18:00 = Day, otherwise Night)
   const isDayTime = useMemo(() => {
     if (timeOfDayOverride !== null) return timeOfDayOverride === "day";
-    const hour = new Date().getHours();
+    const { hour } = getZonedDateParts();
     return hour >= 6 && hour < 18;
   }, [timeOfDayOverride]);
 
   const handleToggleTimeOfDay = () => {
     setTimeOfDayOverride((prev) => {
       if (prev === null) {
-        const hour = new Date().getHours();
+        const { hour } = getZonedDateParts();
         const currentIsDay = hour >= 6 && hour < 18;
         return currentIsDay ? "night" : "day";
       }
@@ -144,9 +144,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   }, []);
 
   const timeFormatted = useMemo(() => {
-    const hours = String(currentDateTime.getHours()).padStart(2, "0");
-    const minutes = String(currentDateTime.getMinutes()).padStart(2, "0");
-    const seconds = String(currentDateTime.getSeconds()).padStart(2, "0");
+    const p = getZonedDateParts(currentDateTime);
+    const hours = String(p.hour).padStart(2, "0");
+    const minutes = String(p.minute).padStart(2, "0");
+    const seconds = String(p.second).padStart(2, "0");
     return { hours, minutes, seconds };
   }, [currentDateTime]);
 
@@ -156,10 +157,11 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
       "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
     ];
-    const dayName = dayNames[currentDateTime.getDay()];
-    const dateNum = currentDateTime.getDate();
-    const monthName = monthNames[currentDateTime.getMonth()];
-    const yearNum = currentDateTime.getFullYear();
+    const p = getZonedDateParts(currentDateTime);
+    const dayName = dayNames[p.weekdayIndexSun0];
+    const dateNum = p.day;
+    const monthName = monthNames[p.month - 1];
+    const yearNum = p.year;
     return { dayName, dateNum, monthName, yearNum };
   }, [currentDateTime]);
 
@@ -243,6 +245,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       creditHours: s.creditHours,
       isPracticum: s.isPracticum,
       isExamWeek: s.isExamWeek,
+      examDate: s.examDate,
     }));
   }, [todaySchedulesForBurnout]);
 
@@ -260,6 +263,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
     recoveryScore,
     burnoutIndex,
     status: burnoutStatus,
+    floorApplied,
+    floorReason,
   } = burnoutResult;
 
   // Sinkronkan perhitungan Burnout hari ini ke tabel DailyFussionLog di MySQL setiap ada perubahan
@@ -277,9 +282,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
 
   // Gabungkan riwayat 14 hari dari database dengan skor live hari ini
   const chartData = useMemo(() => {
-    const now = new Date();
-    const todayLabel = `${String(now.getDate()).padStart(2, "0")}/${String(
-      now.getMonth() + 1
+    const p = getZonedDateParts();
+    const todayLabel = `${String(p.day).padStart(2, "0")}/${String(
+      p.month
     ).padStart(2, "0")}`;
     const todayPoint = {
       logDate: todayLabel,
@@ -923,6 +928,15 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <p className="text-xs sm:text-[13px] text-[#3E4F40] font-medium max-w-md leading-relaxed">
               {statusMeta.desc}
             </p>
+            {floorApplied && floorReason && (
+              <div
+                data-testid="safety-floor-banner"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 border border-[#D9D3C1] text-[11px] font-bold text-[#2F3A2E]"
+              >
+                <AlertCircle className="w-3.5 h-3.5 text-[#D98A1C] shrink-0" />
+                <span>{floorReason}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

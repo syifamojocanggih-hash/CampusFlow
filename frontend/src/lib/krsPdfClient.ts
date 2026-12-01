@@ -7,6 +7,8 @@
  * 3. confirmKrsSchedules(items) -> POST /api/v1/schedule/confirm (Commit DB + Auto-Update Burnout Index)
  */
 
+import { getLocalDateKey, getLocalDayOfWeek } from "../../../shared/date/localDate.ts";
+
 export const VALID_DAYS_ID = [
   "Senin",
   "Selasa",
@@ -309,8 +311,8 @@ export async function confirmKrsSchedules(
         savedCount: schedules.length,
         items: schedules,
         updatedBurnout: {
-          logDate: new Date().toISOString().split("T")[0],
-          dayOfWeek: new Date().getDay() === 0 ? 7 : new Date().getDay(),
+          logDate: getLocalDateKey(),
+          dayOfWeek: getLocalDayOfWeek(),
           academicLoadScore: 4.5,
           screenFatigueScore: 0,
           recoveryScore: 35,

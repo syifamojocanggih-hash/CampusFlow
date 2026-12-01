@@ -37,6 +37,7 @@ model User {
   email               String   @unique @db.VarChar(120)
   passwordHash        String   @db.VarChar(255)
   department          String   @default("Teknik Informatika") @db.VarChar(100)
+  timezone            String   @default("Asia/Jakarta") @db.VarChar(64)
   weeklyMetsTarget    Int      @default(1500)
   postureBaselineJson Json?
   pushSubscription    Json?

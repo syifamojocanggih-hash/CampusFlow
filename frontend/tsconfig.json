@@ -8,7 +8,7 @@
 
     /* Bundler mode */
     "moduleResolution": "bundler",
-    "allowImportingTsExtensions": false,
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
@@ -27,6 +27,6 @@
       "@shared/*": ["../shared/*"]
     }
   },
-  "include": ["src", "../shared/contracts", "../shared/vision/poseHeuristics.ts"],
+  "include": ["src", "../shared/contracts", "../shared/date", "../shared/burnout", "../shared/vision/poseHeuristics.ts"],
   "exclude": ["**/*.test.ts", "../shared/**/*.test.ts", "node_modules", "dist"]
 }

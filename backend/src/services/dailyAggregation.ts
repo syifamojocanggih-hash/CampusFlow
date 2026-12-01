@@ -1,24 +1,36 @@
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  getLocalDayUtcRange,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { evaluate24HourTriad } from "./clinicalScoring.ts";
+import { getDefaultAppTimeZone, getUserTimeZone } from "./userTimeZone.ts";
 
-/** Mengonversi tanggal/ISO string menjadi Date UTC midnight untuk kolom MySQL @db.Date. */
-export function toUtcDateOnly(input: string | Date): Date {
-  const isoDay =
-    typeof input === "string" ? input.slice(0, 10) : input.toISOString().slice(0, 10);
-  return new Date(`${isoDay}T00:00:00.000Z`);
+/** Mengonversi tanggal/instant menjadi Date midnight kalender lokal untuk kolom MySQL `@db.Date`. */
+export function toUtcDateOnly(
+  input: string | Date,
+  timeZone: string = getDefaultAppTimeZone()
+): Date {
+  return toCalendarDateOnly(input, timeZone);
 }
 
-/** Mengambil total durasi duduk (jam) dan MVPA (menit) untuk tanggal UTC tertentu. */
+/** Mengambil total durasi duduk (jam) dan MVPA (menit) untuk tanggal kalender lokal user tertentu. */
 export async function getDailyActivityAndSedentaryTotals(
   userId: string,
-  dateInput: string | Date
-): Promise<{ dayStart: Date; totalSedentaryHours: number; totalMvpaMinutes: number }> {
-  const dayStart = toUtcDateOnly(dateInput);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  dateInput: string | Date,
+  explicitTimeZone?: string
+): Promise<{ dayStart: Date; dateKey: string; totalSedentaryHours: number; totalMvpaMinutes: number }> {
+  const tz = await getUserTimeZone(userId, explicitTimeZone);
+  const dateKey =
+    typeof dateInput === "string" ? formatCalendarDateKey(dateInput, tz) : getLocalDateKey(dateInput, tz);
+  const dayStart = toCalendarDateOnly(dateKey, tz);
+  const { startUtc, endUtc } = getLocalDayUtcRange(dateKey, tz);
 
   const [sedentaryAgg, activityAgg] = await Promise.all([
     prisma.sedentarySession.aggregate({
-      where: { userId, startTime: { gte: dayStart, lt: dayEnd } },
+      where: { userId, startTime: { gte: startUtc, lt: endUtc } },
       _sum: { durationMinutes: true },
     }),
     prisma.physicalActivity.aggregate({
@@ -29,15 +41,20 @@ export async function getDailyActivityAndSedentaryTotals(
 
   return {
     dayStart,
+    dateKey,
     totalSedentaryHours: Number(((sedentaryAgg._sum.durationMinutes ?? 0) / 60).toFixed(2)),
     totalMvpaMinutes: activityAgg._sum.durationMinutes ?? 0,
   };
 }
 
 /** Mengagregasi ulang total sedentary, MVPA, rasio, dan skor Triad pada log harian terkait. */
-export async function syncDailyWellbeingAggregates(userId: string, dateInput: string | Date) {
+export async function syncDailyWellbeingAggregates(
+  userId: string,
+  dateInput: string | Date,
+  explicitTimeZone?: string
+) {
   const { dayStart, totalSedentaryHours, totalMvpaMinutes } =
-    await getDailyActivityAndSedentaryTotals(userId, dateInput);
+    await getDailyActivityAndSedentaryTotals(userId, dateInput, explicitTimeZone);
 
   const existingLog = await prisma.dailyWellbeingLog.findUnique({
     where: { userId_logDate: { userId, logDate: dayStart } },

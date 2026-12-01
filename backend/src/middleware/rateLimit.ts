@@ -1,13 +1,23 @@
 import type { NextFunction, Request, Response } from "express";
+import { getLocalDateKey, getNextLocalMidnightMs } from "../../../shared/date/localDate.ts";
+import { env } from "../config/env.ts";
+import type { AuthenticatedRequest } from "./auth.ts";
 
 export interface RateLimiterOptions {
   windowMs: number;
   maxRequests: number;
+  maxRequestsResolver?: (req: Request) => number;
   keyPrefix: string;
   message?: string;
   keyGenerator?: (req: Request) => string;
+  resetAtResolver?: (now: number, req: Request) => number;
   skipSuccessfulRequests?: boolean;
   onLimitReached?: (req: Request) => void;
+}
+
+export function isDemoRequest(req: Request): boolean {
+  const user = (req as AuthenticatedRequest).user;
+  return Boolean(user?.isDemo || user?.email === "demo@campusflow.id");
 }
 
 interface BucketEntry {
@@ -49,7 +59,10 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
 
     const existing = buckets.get(key);
     if (!existing || existing.resetAt <= now) {
-      const entry = { count: 1, resetAt: now + options.windowMs };
+      const resetAt = options.resetAtResolver
+        ? options.resetAtResolver(now, req)
+        : now + options.windowMs;
+      const entry = { count: 1, resetAt };
       buckets.set(key, entry);
       attachSuccessSkip(entry);
       // Bersihkan entri kedaluwarsa secara berkala agar memori tetap ringan
@@ -62,7 +75,12 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
       return;
     }
 
-    if (existing.count >= options.maxRequests) {
+    const maxAllowed = Math.max(
+      1,
+      options.maxRequestsResolver ? options.maxRequestsResolver(req) : options.maxRequests
+    );
+
+    if (existing.count >= maxAllowed) {
       options.onLimitReached?.(req);
       const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
       res.setHeader("Retry-After", String(retryAfterSec));
@@ -92,12 +110,25 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
 
 /**
  * Rate limiter terpisah untuk endpoint upload PDF jadwal perkuliahan.
- * Membatasi maksimal 20 unggahan per hari per pengguna login (atau IP).
+ * Membatasi maksimal `KRS_UPLOAD_PER_DAY` (default 20) untuk akun reguler dan
+ * `DEMO_KRS_UPLOAD_PER_DAY` (default 100) terisolasi per sesi demo per hari kalender lokal.
  */
 export const scheduleUploadLimiter = createRateLimiter({
-  windowMs: 24 * 60 * 60 * 1000, // 24 jam / 1 hari
+  windowMs: 24 * 60 * 60 * 1000, // Fallback durasi bila tanpa resetAtResolver
   maxRequests: 20,
+  maxRequestsResolver: (req) =>
+    isDemoRequest(req) ? env.DEMO_KRS_UPLOAD_PER_DAY : env.KRS_UPLOAD_PER_DAY,
   keyPrefix: "schedule-pdf-upload",
-  keyGenerator: (req) => (req as any).user?.sub || req.ip || "anonymous",
-  message: "Batas harian upload dokumen jadwal tercapai (maksimal 20 upload/hari). Coba lagi besok.",
+  keyGenerator: (req) => {
+    const user = (req as AuthenticatedRequest).user;
+    const dateKey = getLocalDateKey();
+    if (isDemoRequest(req)) {
+      const sessionScope = user?.demoSessionId || req.ip || "demo-anon";
+      return `demo:${sessionScope}:${dateKey}`;
+    }
+    const actor = user?.sub || req.ip || "anonymous";
+    return `${actor}:${dateKey}`;
+  },
+  resetAtResolver: (now) => getNextLocalMidnightMs(now),
+  message: "Batas harian upload dokumen jadwal tercapai. Coba lagi besok.",
 });

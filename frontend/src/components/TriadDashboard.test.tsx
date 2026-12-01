@@ -132,6 +132,8 @@ describe("TriadDashboard — Zona Warna Burnout & Smart Academic Planner", () =>
         recoveryScore: 40,
         burnoutIndex: score,
         status,
+        floorApplied: false,
+        floorReason: null,
       });
 
       const { container } = render(
@@ -152,6 +154,23 @@ describe("TriadDashboard — Zona Warna Burnout & Smart Academic Planner", () =>
     }
   );
 
+  it("menampilkan alasan safety floor secara sederhana saat floorApplied aktif", () => {
+    mockedCalcBurnout.mockReturnValue({
+      academicLoadScore: 2,
+      screenFatigueScore: 0,
+      recoveryScore: 47.5,
+      burnoutIndex: 40,
+      status: "MODERATE",
+      floorApplied: true,
+      floorReason: "Zona dinaikkan karena tidur < 4 jam",
+    });
+
+    render(<TriadDashboard onStartPanicRelief={vi.fn()} onNavigateToFocus={vi.fn()} />);
+
+    const banner = screen.getByTestId("safety-floor-banner");
+    expect(banner).toHaveTextContent("Zona dinaikkan karena tidur < 4 jam");
+  });
+
   it("menjalankan alur Smart Academic Planner: Upload PDF (Preview) -> Koreksi Item -> Confirm Simpan", async () => {
     mockedCalcBurnout.mockReturnValue({
       academicLoadScore: 0,
@@ -159,6 +178,8 @@ describe("TriadDashboard — Zona Warna Burnout & Smart Academic Planner", () =>
       recoveryScore: 40,
       burnoutIndex: 12,
       status: "LOW",
+      floorApplied: false,
+      floorReason: null,
     });
 
     mockedApi.uploadKrsPdfPreview.mockResolvedValue({

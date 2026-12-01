@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { getLocalDateKey, getLocalDayOfWeek } from "../shared/date/localDate.ts";
 
 function createStatefulApiMock(page: Page) {
   let verifiedCount = 0;
@@ -7,7 +8,7 @@ function createStatefulApiMock(page: Page) {
   const schedules = [
     {
       id: "sched-e2e-1",
-      dayOfWeek: new Date().getDay() === 0 ? 7 : new Date().getDay(),
+      dayOfWeek: getLocalDayOfWeek(),
       subjectName: "Rekayasa Perangkat Lunak",
       creditHours: 4,
       isPracticum: true,
@@ -106,7 +107,7 @@ function createStatefulApiMock(page: Page) {
         status: 200,
         contentType: "application/json",
         body: ok({
-          logDate: new Date().toISOString().slice(0, 10),
+          logDate: getLocalDateKey(),
           sleepHours,
           sleepQualityScore: 4,
           bedTime: "23:30",

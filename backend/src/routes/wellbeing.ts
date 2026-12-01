@@ -16,7 +16,14 @@ import {
   computeAutoSleepRecord,
   syncAutoSleepToDatabase,
 } from "../services/autoSleepService.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 import {
   buildUserCacheKey,
   DASHBOARD_CACHE_TTL_MS,
@@ -69,9 +76,10 @@ const pss10Schema = z.object({
 async function handleSubmitDailyWellbeing(req: AuthenticatedRequest, res: Response) {
   const body = dailyWellbeingSchema.parse(req.body);
   const userId = req.user!.sub;
+  const tz = await getUserTimeZone(userId);
 
   const { dayStart: logDate, totalSedentaryHours, totalMvpaMinutes } =
-    await getDailyActivityAndSedentaryTotals(userId, body.logDate);
+    await getDailyActivityAndSedentaryTotals(userId, body.logDate, tz);
 
   const pss4TotalScore = calculatePss4Score(body.pss4Answers);
   const stressRiskLevel = classifyPss4Severity(pss4TotalScore);
@@ -148,7 +156,7 @@ async function handleSubmitDailyWellbeing(req: AuthenticatedRequest, res: Respon
         status: "LOW",
       },
     });
-    await recalculateTodayBurnoutLog(userId, body.logDate);
+    await recalculateTodayBurnoutLog(userId, body.logDate, tz);
   } catch {
     // Non-fatal jika dipanggil pada lingkungan mock test yang hanya men-stub DailyWellbeingLog
   }
@@ -174,9 +182,10 @@ wellbeingRouter.post("/checkin", requireAuth, handleSubmitDailyWellbeing);
 wellbeingRouter.post("/auto-sleep", requireAuth, async (req: AuthenticatedRequest, res) => {
   const body = autoSleepPayloadSchema.parse(req.body);
   const userId = req.user!.sub;
+  const tz = await getUserTimeZone(userId);
 
-  const record = computeAutoSleepRecord(body);
-  const synced = await syncAutoSleepToDatabase(userId, record);
+  const record = computeAutoSleepRecord({ ...body, timeZone: tz });
+  const synced = await syncAutoSleepToDatabase(userId, record, tz);
   invalidateUserReadCache(userId);
 
   sendSuccess(res, synced, 200);
@@ -189,8 +198,9 @@ wellbeingRouter.post("/auto-sleep", requireAuth, async (req: AuthenticatedReques
  */
 wellbeingRouter.get("/auto-sleep", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
-  const logDate = toUtcDateOnly(new Date());
-  const todayStr = logDate.toISOString().slice(0, 10);
+  const tz = await getUserTimeZone(userId);
+  const todayStr = getLocalDateKey(new Date(), tz);
+  const logDate = toCalendarDateOnly(todayStr, tz);
 
   const existing = await prisma.dailyWellbeingLog.findUnique({
     where: { userId_logDate: { userId, logDate } },
@@ -199,6 +209,7 @@ wellbeingRouter.get("/auto-sleep", requireAuth, async (req: AuthenticatedRequest
   if (existing) {
     const record = computeAutoSleepRecord({
       logDate: todayStr,
+      timeZone: tz,
       sleepHours: existing.sleepHours,
       source: "OVERNIGHT_INACTIVITY",
       isConfirmed: true,
@@ -214,9 +225,10 @@ wellbeingRouter.get("/auto-sleep", requireAuth, async (req: AuthenticatedRequest
 
   const record = computeAutoSleepRecord({
     logDate: todayStr,
+    timeZone: tz,
     source: "OVERNIGHT_INACTIVITY",
   });
-  const synced = await syncAutoSleepToDatabase(userId, record);
+  const synced = await syncAutoSleepToDatabase(userId, record, tz);
 
   sendSuccess(res, {
     autoSleep: synced.autoSleep,
@@ -231,8 +243,9 @@ wellbeingRouter.get("/auto-sleep", requireAuth, async (req: AuthenticatedRequest
  */
 wellbeingRouter.get("/today", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
-  const logDate = toUtcDateOnly(new Date());
-  const todayStr = logDate.toISOString().slice(0, 10);
+  const tz = await getUserTimeZone(userId);
+  const todayStr = getLocalDateKey(new Date(), tz);
+  const logDate = toCalendarDateOnly(todayStr, tz);
 
   const log = await prisma.dailyWellbeingLog.findUnique({
     where: { userId_logDate: { userId, logDate } },
@@ -251,18 +264,19 @@ wellbeingRouter.get("/today", requireAuth, async (req: AuthenticatedRequest, res
  */
 wellbeingRouter.get("/history", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
+  const tz = await getUserTimeZone(userId);
   const rawDays = Number(req.query.days ?? 14);
   const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.floor(rawDays))) : 14;
+  const todayKey = getLocalDateKey(new Date(), tz);
 
-  const cacheKey = buildUserCacheKey(userId, `wellbeing-history:${days}`);
+  const cacheKey = buildUserCacheKey(userId, `wellbeing-history:${days}`, todayKey);
   const cached = userReadCache.get(cacheKey);
   if (cached) {
     return sendSuccess(res, cached);
   }
 
-  const startDate = new Date();
-  startDate.setUTCHours(0, 0, 0, 0);
-  startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
+  const startKey = shiftDateKey(todayKey, -(days - 1));
+  const startDate = toCalendarDateOnly(startKey, tz);
 
   const logs = await prisma.dailyWellbeingLog.findMany({
     where: {
@@ -277,7 +291,7 @@ wellbeingRouter.get("/history", requireAuth, async (req: AuthenticatedRequest, r
     count: logs.length,
     items: logs.map((item) => ({
       ...item,
-      logDate: item.logDate.toISOString().slice(0, 10),
+      logDate: formatCalendarDateKey(item.logDate, tz),
     })),
   };
   userReadCache.set(cacheKey, payload, DASHBOARD_CACHE_TTL_MS);

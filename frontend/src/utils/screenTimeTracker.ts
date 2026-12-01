@@ -9,17 +9,14 @@
  */
 
 import { useEffect, useState } from "react";
+import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 
 const SCREEN_TIME_KEY_PREFIX = "cf_screentime_";
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
 const OS_IDLE_LIMIT_SECONDS = 180; // 3 menit tanpa interaksi OS = Idle
 
 function getLocalTodayKey(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${SCREEN_TIME_KEY_PREFIX}${yyyy}-${mm}-${dd}`;
+  return `${SCREEN_TIME_KEY_PREFIX}${getLocalDateKey()}`;
 }
 
 export function formatScreenTimeHMS(totalSeconds: number): string {

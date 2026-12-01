@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 import { allowedCorsOrigins, env } from "../config/env.ts";
 
 function resolveDefaultFrontendUrl(): string {
@@ -127,10 +128,7 @@ function runCommandAsync(cmd: string, args: string[], timeoutMs = 2000): Promise
 }
 
 function getLocalTodayDateKey(d: Date = new Date()): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  return getLocalDateKey(d, env.APP_TIMEZONE);
 }
 
 const OS_IDLE_THRESHOLD_SECONDS = 180; // 3 menit tanpa input mouse/keyboard di seluruh OS = Idle

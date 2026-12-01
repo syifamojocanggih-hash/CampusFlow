@@ -7,6 +7,11 @@ import {
   Pencil,
   Check,
 } from "lucide-react";
+import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  shiftDateKey,
+} from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import {
   getMimiSvg,
@@ -138,7 +143,7 @@ export const MimiPetWidget: React.FC = () => {
   // Auto-sync missions and streak with backend API & local sensor status
   const syncWithBackend = useCallback(async () => {
     try {
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = getLocalDateKey();
       let isBreakComplete = false;
       let isCheckinComplete = false;
       let isMovementComplete = false;
@@ -539,21 +544,16 @@ export const MimiPetWidget: React.FC = () => {
     ? Math.min(100, Math.round((streak / nextThreshold) * 100))
     : 100;
 
-  // Days of current week (Senin s.d Minggu)
+  // Days of current week (Senin s.d Minggu) berdasarkan zona waktu aktif user
   const weekDaysProgress = useMemo(() => {
-    const now = new Date();
-    // Monday is index 0, Sunday is index 6
-    const currentDayOfWeek = (now.getDay() + 6) % 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - currentDayOfWeek);
+    const todayIso = getLocalDateKey();
+    const currentIsoDow = getLocalDayOfWeek(todayIso); // 1=Sen .. 7=Min
+    const mondayIso = shiftDateKey(todayIso, -(currentIsoDow - 1));
 
-    const labels = ["S", "M", "S", "R", "K", "J", "S"];
-    const todayIso = now.toISOString().slice(0, 10);
+    const labels = ["S", "S", "R", "K", "J", "S", "M"];
 
     return labels.map((lbl, idx) => {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + idx);
-      const dateIso = d.toISOString().slice(0, 10);
+      const dateIso = shiftDateKey(mondayIso, idx);
       const isToday = dateIso === todayIso;
       const isCompleted =
         completedHistoryDates.has(dateIso) || (isToday && completedCount > 0);

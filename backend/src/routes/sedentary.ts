@@ -1,11 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
+import { getLocalDateKey, toCalendarDateOnly } from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 import { syncDailyWellbeingAggregates } from "../services/dailyAggregation.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const sedentaryRouter = Router();
 
@@ -47,11 +49,13 @@ sedentaryRouter.post("/sessions", requireAuth, async (req: AuthenticatedRequest,
     });
   }
 
-  await syncDailyWellbeingAggregates(userId, session.startTime);
+  const tz = await getUserTimeZone(userId);
+  await syncDailyWellbeingAggregates(userId, session.startTime, tz);
 
   // Sinkronkan juga akumulasi waktu layar & Burnout Risk Index harian ke DailyFussionLog
   try {
-    const targetDate = toUtcDateOnly(session.startTime);
+    const localDateKey = getLocalDateKey(session.startTime, tz);
+    const targetDate = toCalendarDateOnly(localDateKey, tz);
     const existingFussion = await prisma.dailyFussionLog.findUnique({
       where: { userId_logDate: { userId, logDate: targetDate } },
     });
@@ -72,7 +76,7 @@ sedentaryRouter.post("/sessions", requireAuth, async (req: AuthenticatedRequest,
         status: "LOW",
       },
     });
-    await recalculateTodayBurnoutLog(userId, session.startTime);
+    await recalculateTodayBurnoutLog(userId, localDateKey, tz);
   } catch {
     // Non-fatal in isolated mock tests
   }

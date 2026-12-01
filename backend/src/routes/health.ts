@@ -1,7 +1,8 @@
-import { Router } from "express";
+import crypto from "node:crypto";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
-import { sendSuccess } from "../lib/response.ts";
+import { AppError, sendSuccess } from "../lib/response.ts";
 import { createRateLimiter } from "../middleware/rateLimit.ts";
 import { aiInferenceQueue } from "../services/aiQueue.ts";
 import { getOperationalMetricsSnapshot } from "../services/metrics.ts";
@@ -20,6 +21,39 @@ export const healthDepsLimiter = createRateLimiter({
   message: "Terlalu banyak pengecekan dependensi. Coba lagi dalam 1 menit.",
 });
 
+/**
+ * Melindungi endpoint operasional sensitif (/health/dependencies, /health/metrics):
+ * jika ADMIN_METRICS_TOKEN diset di env, request wajib menyertakan `x-admin-token`
+ * atau `Authorization: Bearer <token>` yang cocok secara timing-safe.
+ */
+export function requireOpsAccess(req: Request, _res: Response, next: NextFunction): void {
+  const configured = env.ADMIN_METRICS_TOKEN.trim();
+  if (!configured) {
+    next();
+    return;
+  }
+
+  const bearer = req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.slice(7).trim()
+    : "";
+  const headerToken =
+    typeof req.headers["x-admin-token"] === "string"
+      ? req.headers["x-admin-token"].trim()
+      : "";
+  const supplied = headerToken || bearer;
+
+  const expectedBuf = Buffer.from(configured, "utf8");
+  const suppliedBuf = Buffer.from(supplied, "utf8");
+  if (
+    suppliedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(suppliedBuf, expectedBuf)
+  ) {
+    throw new AppError(401, "UNAUTHORIZED", "Token admin operasional diperlukan.");
+  }
+  next();
+}
+
+/** Endpoint health publik minimal (bebas bocoran versi runtime/token/URL internal). */
 healthRouter.get("/", async (_req, res) => {
   let database: "connected" | "disconnected" = "connected";
   try {
@@ -30,15 +64,12 @@ healthRouter.get("/", async (_req, res) => {
 
   sendSuccess(res, {
     status: database === "connected" ? "healthy" : "degraded",
-    service: "campusflow-backend",
+    ok: database === "connected",
     database,
-    platform: process.platform,
-    nodeVersion: process.version,
-    uptimeSec: Math.round(process.uptime()),
   });
 });
 
-healthRouter.get("/dependencies", healthDepsLimiter, async (_req, res) => {
+healthRouter.get("/dependencies", requireOpsAccess, healthDepsLimiter, async (_req, res) => {
   const dbStart = Date.now();
   let databaseStatus: "connected" | "disconnected" = "connected";
   try {
@@ -144,7 +175,7 @@ healthRouter.get("/dependencies", healthDepsLimiter, async (_req, res) => {
   });
 });
 
-healthRouter.get("/metrics", healthDepsLimiter, (_req, res) => {
+healthRouter.get("/metrics", requireOpsAccess, healthDepsLimiter, (_req, res) => {
   sendSuccess(res, {
     queue: aiInferenceQueue.getSnapshot(),
     metrics: getOperationalMetricsSnapshot(),

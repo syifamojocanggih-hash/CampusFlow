@@ -280,10 +280,12 @@ test("GET /api/v1/health/dependencies melaporkan status tanpa membocorkan secret
   const prevHfToken = env.HF_TOKEN;
   const prevGeminiKey = env.GEMINI_API_KEY;
   const prevUrl = env.OLLAMA_BASE_URL;
+  const prevAdminToken = env.ADMIN_METRICS_TOKEN;
 
   env.HF_TOKEN = "hf_SECRET_SHOULD_NOT_LEAK_12345";
   env.GEMINI_API_KEY = "AIza_SECRET_GEMINI_SHOULD_NOT_LEAK";
   env.OLLAMA_BASE_URL = "https://kinksipak-campusflow-api.hf.space";
+  env.ADMIN_METRICS_TOKEN = "ops-secret-admin-token-2027";
 
   Object.defineProperty(prisma, "$queryRaw", {
     value: async () => [{ "1": 1 }],
@@ -306,11 +308,24 @@ test("GET /api/v1/health/dependencies melaporkan status tanpa membocorkan secret
   });
 
   try {
-    const res = await origFetch(`${testBaseUrl}/health/dependencies`);
+    // 0. /health publik minimal hanya mengembalikan { status: "ok" }, sementara /dependencies & /metrics dilindungi token admin
+    const pubHealthRes = await origFetch(`${testBaseUrl.replace("/api/v1", "")}/health`);
+    assert.equal(pubHealthRes.status, 200);
+    assert.deepStrictEqual(await pubHealthRes.json(), { status: "ok" });
+
+    const unauthDeps = await origFetch(`${testBaseUrl}/health/dependencies`);
+    assert.equal(unauthDeps.status, 401);
+    const unauthMetrics = await origFetch(`${testBaseUrl}/health/metrics`);
+    assert.equal(unauthMetrics.status, 401);
+
+    const res = await origFetch(`${testBaseUrl}/health/dependencies`, {
+      headers: { "x-admin-token": "ops-secret-admin-token-2027" },
+    });
     assert.equal(res.status, 200);
     const rawText = await res.text();
     assert.ok(!rawText.includes("hf_SECRET_SHOULD_NOT_LEAK"), "HF_TOKEN tidak boleh bocor");
     assert.ok(!rawText.includes("AIza_SECRET_GEMINI"), "GEMINI_API_KEY tidak boleh bocor");
+    assert.ok(!rawText.includes("kinksipak-campusflow-api.hf.space"), "URL internal AI tidak boleh bocor");
 
     const parsed = JSON.parse(rawText) as {
       data: {
@@ -339,7 +354,10 @@ test("GET /api/v1/health/dependencies melaporkan status tanpa membocorkan secret
     }) as typeof fetch;
 
     const gradioProbeRes = await origFetch(`${testBaseUrl}/health/dependencies`, {
-      headers: { "X-Forwarded-For": "198.51.100.77" },
+      headers: {
+        "X-Forwarded-For": "198.51.100.77",
+        "x-admin-token": "ops-secret-admin-token-2027",
+      },
     });
     assert.equal(gradioProbeRes.status, 200);
     const gradioParsed = (await gradioProbeRes.json()) as {
@@ -349,9 +367,13 @@ test("GET /api/v1/health/dependencies melaporkan status tanpa membocorkan secret
 
     // Cek rate limiter (maks 15 req/menit -> ke-16 harus 429)
     for (let i = 0; i < 14; i++) {
-      await origFetch(`${testBaseUrl}/health/dependencies`);
+      await origFetch(`${testBaseUrl}/health/dependencies`, {
+        headers: { "x-admin-token": "ops-secret-admin-token-2027" },
+      });
     }
-    const limitedRes = await origFetch(`${testBaseUrl}/health/dependencies`);
+    const limitedRes = await origFetch(`${testBaseUrl}/health/dependencies`, {
+      headers: { "x-admin-token": "ops-secret-admin-token-2027" },
+    });
     assert.equal(limitedRes.status, 429);
   } finally {
     await new Promise<void>((resolve) => testServer.close(() => resolve()));
@@ -360,5 +382,6 @@ test("GET /api/v1/health/dependencies melaporkan status tanpa membocorkan secret
     env.HF_TOKEN = prevHfToken;
     env.GEMINI_API_KEY = prevGeminiKey;
     env.OLLAMA_BASE_URL = prevUrl;
+    env.ADMIN_METRICS_TOKEN = prevAdminToken;
   }
 });

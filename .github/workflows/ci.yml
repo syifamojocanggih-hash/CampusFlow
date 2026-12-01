@@ -12,8 +12,14 @@ on:
 
 jobs:
   qa-pipeline:
-    name: Typecheck, Lint, Tests, Build & E2E
+    name: Typecheck, Lint, Tests, Build & E2E (TZ=${{ matrix.timezone }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        timezone:
+          - UTC
+          - Asia/Jakarta
 
     services:
       mysql:
@@ -30,6 +36,8 @@ jobs:
           --health-retries=10
 
     env:
+      TZ: ${{ matrix.timezone }}
+      APP_TIMEZONE: Asia/Jakarta
       DATABASE_URL: mysql://root:rootpassword@127.0.0.1:3306/campusflow_ci
       JWT_SECRET: campusflow-ci-super-secret-key-min-32-characters
       OLLAMA_ENABLED: "false"
@@ -55,10 +63,10 @@ jobs:
           npm --prefix backend ci
           npm --prefix frontend ci
 
-      - name: Generate Prisma Client & sync CI schema
+      - name: Generate Prisma Client & deploy official migrations (empty CI DB)
         run: |
           npm --prefix backend exec -- prisma generate
-          npm --prefix backend exec -- prisma db push
+          npm --prefix backend exec -- prisma migrate deploy
 
       - name: Typecheck (backend & frontend)
         run: npm run typecheck

@@ -6,6 +6,11 @@ import {
   type ActivityIntensity,
   type StressSeverity,
 } from "../../../shared/contracts/index.ts";
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  shiftDateKey,
+} from "../../../shared/date/localDate.ts";
 
 function sumLikertWithReverse(answers: number[], reverseIndices: readonly number[]): number {
   const reverseSet = new Set<number>(reverseIndices);
@@ -129,17 +134,28 @@ export function evaluate24HourTriad(input: TriadEvaluationInput): TriadEvaluatio
 
 /**
  * Menghitung jumlah hari check-in berturut-turut mundur dari tanggal jangkar (anchorDate).
- * Bersifat idempoten bila pengguna memperbarui log di hari yang sama.
+ * Bersifat idempoten bila pengguna memperbarui log di hari yang sama dan konsisten hari lokal.
  */
-export function computeConsecutiveStreakDays(logDates: Date[], anchorDate: Date): number {
-  const dateKeys = new Set(logDates.map((d) => d.toISOString().slice(0, 10)));
-  let streak = 0;
-  const cursor = new Date(anchorDate);
-  cursor.setUTCHours(0, 0, 0, 0);
+export function computeConsecutiveStreakDays(
+  logDates: (Date | string)[],
+  anchorDate: Date | string,
+  timeZone?: string
+): number {
+  const dateKeys = new Set(logDates.map((d) => formatCalendarDateKey(d, timeZone)));
+  let cursorKey =
+    typeof anchorDate === "string"
+      ? formatCalendarDateKey(anchorDate, timeZone)
+      : anchorDate.getUTCHours() === 0 &&
+        anchorDate.getUTCMinutes() === 0 &&
+        anchorDate.getUTCSeconds() === 0 &&
+        anchorDate.getUTCMilliseconds() === 0
+      ? anchorDate.toISOString().slice(0, 10)
+      : getLocalDateKey(anchorDate, timeZone);
 
-  while (dateKeys.has(cursor.toISOString().slice(0, 10))) {
+  let streak = 0;
+  while (dateKeys.has(cursorKey)) {
     streak += 1;
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    cursorKey = shiftDateKey(cursorKey, -1);
   }
   return streak;
 }

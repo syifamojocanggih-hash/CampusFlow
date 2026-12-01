@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import test, { after, before, describe } from "node:test";
+import { getLocalDayOfWeek } from "../../../shared/date/localDate.ts";
 import { createApp } from "../app.ts";
+import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { signAuthToken } from "../middleware/auth.ts";
 import { aiGenerateLimiter } from "../routes/aiCoach.ts";
 import { InMemoryConcurrencyQueue } from "./aiQueue.ts";
 import {
   BoundedTtlCache,
+  buildUserCacheKey,
   hashBufferSha256,
   invalidateUserReadCache,
   krsParseCache,
@@ -187,7 +190,7 @@ describe("Performa, Caching, AI Queue, & Rate Limit Per-Akun", () => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        dayOfWeek: new Date().getDay() === 0 ? 7 : new Date().getDay(),
+        dayOfWeek: getLocalDayOfWeek(),
         subjectName: "Sistem Terdistribusi",
         creditHours: 4,
         isPracticum: true,
@@ -323,5 +326,100 @@ describe("Performa, Caching, AI Queue, & Rate Limit Per-Akun", () => {
     assert.equal(typeof removed, "undefined");
     assert.equal(cache.invalidateByPrefix("u:1:") >= 0, true);
     assert.equal(cache.get("u:2:keep"), 99);
+    assert.throws(() => buildUserCacheKey("", "triad:14"), /userId/i);
+  });
+
+  test("Isolasi cache antar user (User A vs User B) & CACHE_ENABLED=false mematikan cache", async () => {
+    userReadCache.clear();
+    resetOperationalMetrics();
+
+    // Beri U2 jadwal berbeda dari U1, lalu panggil dashboard bergantian -> tidak boleh tertukar
+    await prisma.academicSchedule.deleteMany({ where: { userId: U2 } });
+    await prisma.academicSchedule.create({
+      data: {
+        userId: U2,
+        dayOfWeek: getLocalDayOfWeek(),
+        subjectName: "Matkul Khusus U2",
+        creditHours: 2,
+        isPracticum: false,
+      },
+    });
+
+    const resU1 = await fetch(`${baseUrl}/dashboard/triad?days=14`, {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    });
+    const resU2 = await fetch(`${baseUrl}/dashboard/triad?days=14`, {
+      headers: { Authorization: `Bearer ${tokenUser2}` },
+    });
+    const bU1: any = await resU1.json();
+    const bU2: any = await resU2.json();
+    assert.notEqual(bU1.data.today.academicLoadScore, bU2.data.today.academicLoadScore);
+
+    // Nonaktifkan cache via env.CACHE_ENABLED = "false" -> setiap request harus cache miss (hits tetap 0)
+    const prevCacheFlag = env.CACHE_ENABLED;
+    env.CACHE_ENABLED = "false";
+    resetOperationalMetrics();
+    try {
+      await fetch(`${baseUrl}/dashboard/triad?days=14`, {
+        headers: { Authorization: `Bearer ${tokenUser1}` },
+      });
+      await fetch(`${baseUrl}/dashboard/triad?days=14`, {
+        headers: { Authorization: `Bearer ${tokenUser1}` },
+      });
+      const snap = getOperationalMetricsSnapshot();
+      assert.equal(snap.dashboardCache.hits, 0);
+      assert.equal(snap.dashboardCache.misses, 2);
+    } finally {
+      env.CACHE_ENABLED = prevCacheFlag;
+      userReadCache.clear();
+    }
+  });
+
+  test("Kuota akun demo terisolasi per sesi pengunjung & batas AI dapat dikonfigurasi via env", async () => {
+    aiGenerateLimiter.reset();
+    const prevDemoLimit = env.DEMO_AI_RATE_LIMIT_PER_HOUR;
+    env.DEMO_AI_RATE_LIMIT_PER_HOUR = 3;
+
+    try {
+      const demoTokenA = signAuthToken({
+        sub: "demo-user-id",
+        email: "demo@campusflow.id",
+        isDemo: true,
+        demoSessionId: "session-juri-A",
+      });
+      const demoTokenB = signAuthToken({
+        sub: "demo-user-id",
+        email: "demo@campusflow.id",
+        isDemo: true,
+        demoSessionId: "session-juri-B",
+      });
+
+      for (let i = 0; i < 3; i++) {
+        const okRes = await fetch(`${baseUrl}/ai-coach/generate`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${demoTokenA}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ notes: "halo" }),
+        });
+        assert.equal(okRes.status, 200);
+      }
+
+      const blockedA = await fetch(`${baseUrl}/ai-coach/generate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${demoTokenA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: "halo" }),
+      });
+      assert.equal(blockedA.status, 429);
+
+      // Pengunjung demo B tetap bisa memakai fitur meski kuota sesi demo A habis
+      const resB = await fetch(`${baseUrl}/ai-coach/generate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${demoTokenB}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: "halo" }),
+      });
+      assert.equal(resB.status, 200);
+    } finally {
+      env.DEMO_AI_RATE_LIMIT_PER_HOUR = prevDemoLimit;
+      aiGenerateLimiter.reset();
+    }
   });
 });

@@ -73,7 +73,12 @@ async function main() {
 
   results.push(
     await timedCheck("1. Health & Dependencies", async () => {
+      const headers: Record<string, string> = {};
+      if (process.env.ADMIN_METRICS_TOKEN) {
+        headers["x-admin-token"] = process.env.ADMIN_METRICS_TOKEN;
+      }
       const res = await fetch(`${apiBase}/health/dependencies`, {
+        headers,
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

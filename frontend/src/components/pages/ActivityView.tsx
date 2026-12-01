@@ -2,19 +2,19 @@ import React, { useEffect, useMemo, useState } from "react";
 import { PedometerCard } from "@/components/sensor/PedometerCard";
 import { CheckinView } from "@/components/pages/CheckinView";
 import { Footprints, ClipboardCheck, Check } from "lucide-react";
+import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  getZonedDateParts,
+  shiftDateKey,
+} from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 
 interface ActivityViewProps {
   defaultSubTab?: "pedometer" | "checkin";
 }
 
-const SHORT_DAYS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-
-function toLocalIsoDate(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-}
+const SHORT_DAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
 export const ActivityView: React.FC<ActivityViewProps> = ({ defaultSubTab = "pedometer" }) => {
   const [subTab, setSubTab] = useState<"pedometer" | "checkin">(defaultSubTab);
@@ -35,23 +35,20 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ defaultSubTab = "ped
       .catch(() => {});
   }, [subTab]);
 
-  // Hitung 7 hari pekan berjalan (Senin–Minggu) secara dinamis berdasarkan tanggal lokal hari ini
+  // Hitung 7 hari pekan berjalan (Senin–Minggu) secara dinamis berdasarkan zona waktu user
   const weekDays = useMemo(() => {
     const now = new Date();
-    const currentDay = now.getDay(); // 0=Min, 1=Sen, ...
-    const mondayOffset = currentDay === 0 ? -6 : 1 - currentDay;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + mondayOffset);
-    const todayIso = toLocalIsoDate(now);
+    const todayIso = getLocalDateKey(now);
+    const currentIsoDow = getLocalDayOfWeek(todayIso); // 1=Sen .. 7=Min
+    const mondayIso = shiftDateKey(todayIso, -(currentIsoDow - 1));
 
     return Array.from({ length: 7 }).map((_, idx) => {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + idx);
-      const iso = toLocalIsoDate(d);
+      const iso = shiftDateKey(mondayIso, idx);
+      const dayNum = getZonedDateParts(new Date(`${iso}T12:00:00.000Z`), "UTC").day;
       return {
         iso,
-        day: SHORT_DAYS[d.getDay()],
-        dayNumber: d.getDate(),
+        day: SHORT_DAYS[idx],
+        dayNumber: dayNum,
         isCompleted: completedDates.has(iso),
         isToday: iso === todayIso,
       };

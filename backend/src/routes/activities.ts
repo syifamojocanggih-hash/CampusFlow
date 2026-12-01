@@ -1,12 +1,19 @@
 import { Router } from "express";
 import { z } from "zod";
 import { CLINICAL_CONSTANTS } from "../../../shared/contracts/index.ts";
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateActivityMets } from "../services/clinicalScoring.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
-import { syncDailyWellbeingAggregates, toUtcDateOnly } from "../services/dailyAggregation.ts";
+import { syncDailyWellbeingAggregates } from "../services/dailyAggregation.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const activitiesRouter = Router();
 
@@ -29,7 +36,9 @@ const createActivitySchema = z.object({
 activitiesRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res) => {
   const body = createActivitySchema.parse(req.body);
   const userId = req.user!.sub;
-  const activityDate = toUtcDateOnly(body.activityDate);
+  const tz = await getUserTimeZone(userId);
+  const activityDateKey = formatCalendarDateKey(body.activityDate, tz);
+  const activityDate = toCalendarDateOnly(activityDateKey, tz);
   const calculatedMets = calculateActivityMets(body.intensityType, body.durationMinutes);
 
   const activity = await prisma.physicalActivity.create({
@@ -51,28 +60,29 @@ activitiesRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res) =
     data: { xpPoints: { increment: 20 } },
   });
 
-  await syncDailyWellbeingAggregates(userId, activityDate);
+  await syncDailyWellbeingAggregates(userId, activityDateKey, tz);
   invalidateUserReadCache(userId);
   sendSuccess(res, activity, 201);
 });
 
 activitiesRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const userId = req.user!.sub;
+  const tz = await getUserTimeZone(userId);
   const rawDays = Number(req.query.days ?? 7);
   const days = Number.isFinite(rawDays) ? Math.min(30, Math.max(1, Math.floor(rawDays))) : 7;
   const rawLimit = Number(req.query.limit ?? 150);
   const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 150;
-  const since = new Date();
-  since.setUTCHours(0, 0, 0, 0);
-  since.setUTCDate(since.getUTCDate() - (days - 1));
+  const sinceKey = shiftDateKey(getLocalDateKey(new Date(), tz), -(days - 1));
+  const since = toCalendarDateOnly(sinceKey, tz);
 
   const [activities, user] = await Promise.all([
     prisma.physicalActivity.findMany({
-      where: { userId: req.user!.sub, activityDate: { gte: since } },
+      where: { userId, activityDate: { gte: since } },
       orderBy: [{ activityDate: "desc" }, { createdAt: "desc" }],
       take: limit,
     }),
     prisma.user.findUnique({
-      where: { id: req.user!.sub },
+      where: { id: userId },
       select: { weeklyMetsTarget: true },
     }),
   ]);
@@ -84,7 +94,7 @@ activitiesRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) =>
   const mseDaysSet = new Set(
     activities
       .filter((item) => item.intensityType === "MUSCLE_STRENGTHENING")
-      .map((item) => item.activityDate.toISOString().slice(0, 10))
+      .map((item) => formatCalendarDateKey(item.activityDate, tz))
   );
 
   sendSuccess(res, {

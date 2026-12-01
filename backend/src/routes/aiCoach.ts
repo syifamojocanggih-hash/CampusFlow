@@ -1,9 +1,14 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
+import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
-import { createRateLimiter } from "../middleware/rateLimit.ts";
+import {
+  createRateLimiter,
+  isDemoRequest,
+  type RateLimiterMiddleware,
+} from "../middleware/rateLimit.ts";
 import { aiInferenceQueue } from "../services/aiQueue.ts";
 import {
   recordAiCallMetric,
@@ -11,10 +16,16 @@ import {
   recordAiRateLimited,
 } from "../services/metrics.ts";
 import {
-  getDailyActivityAndSedentaryTotals,
-  toUtcDateOnly,
-} from "../services/dailyAggregation.ts";
+  formatCalendarDateKey,
+  getLocalDateKey,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
+import { getDailyActivityAndSedentaryTotals } from "../services/dailyAggregation.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 import {
+  buildAcademicConversationalFallback,
+  buildDeterministicFallbackInsight,
   checkOllamaStatus,
   generateClinicalWellbeingInsight,
   generateFreeformAcademicCoachReply,
@@ -24,6 +35,7 @@ import {
   ALL_OFFICIAL_MOVEMENT_OPTIONS,
   classifyCrisisRisk,
   CRISIS_AMBIGUOUS_CLARIFICATION_TEXT,
+  CRISIS_RESPONSE_TEXT,
   detectAcademicOrFollowupQuery,
   detectClarificationChoice,
   detectConversationalGreeting,
@@ -68,13 +80,33 @@ const generateCoachBodySchema = z.object({
 export const aiGenerateLimiter = createRateLimiter({
   windowMs: 60 * 60_000,
   maxRequests: 20,
+  maxRequestsResolver: (req) =>
+    isDemoRequest(req) ? env.DEMO_AI_RATE_LIMIT_PER_HOUR : env.AI_RATE_LIMIT_PER_HOUR,
   keyPrefix: "ai-coach-generate",
-  keyGenerator: (req) =>
-    (req as AuthenticatedRequest).user?.sub || req.ip || req.socket.remoteAddress || "unknown",
+  keyGenerator: (req) => {
+    const authReq = req as AuthenticatedRequest;
+    if (isDemoRequest(req)) {
+      const sessionScope = authReq.user?.demoSessionId || req.ip || "demo-anon";
+      return `demo:${sessionScope}`;
+    }
+    return authReq.user?.sub || req.ip || req.socket.remoteAddress || "unknown";
+  },
   onLimitReached: (req) => recordAiRateLimited((req as AuthenticatedRequest).user?.sub),
   message:
-    "Batas 20 pesan AI Coach per jam untuk akunmu sudah tercapai. Istirahat sejenak atau coba lagi nanti.",
+    `Batas ${env.AI_RATE_LIMIT_PER_HOUR} pesan AI Coach per jam untuk akunmu sudah tercapai. Istirahat sejenak atau coba lagi nanti.`,
 });
+
+function consumeRateLimiter(
+  limiter: RateLimiterMiddleware,
+  req: AuthenticatedRequest,
+  res: Response
+): boolean {
+  let allowed = false;
+  limiter(req, res, () => {
+    allowed = true;
+  });
+  return allowed;
+}
 
 aiCoachRouter.get("/status", requireAuth, async (_req, res) => {
   const status = await checkOllamaStatus();
@@ -94,10 +126,77 @@ aiCoachRouter.get("/history", requireAuth, async (req: AuthenticatedRequest, res
 aiCoachRouter.post(
   "/generate",
   requireAuth,
-  aiGenerateLimiter,
   async (req: AuthenticatedRequest, res) => {
   const reqStart = Date.now();
   const userId = req.user!.sub;
+
+  // 1. SAFETY PRIORITY PERTAMA: Crisis Gateway memeriksa teks penuh SEBELUM rate limiter,
+  // SEBELUM validasi batas panjang Zod, dan SEBELUM antrean AI agar pesan krisis TIDAK PERNAH terblokir 429/400/503.
+  const rawNotes = typeof req.body?.notes === "string" ? req.body.notes.trim() : null;
+  const rawClarificationChoice =
+    typeof req.body?.clarificationChoice === "string" ? req.body.clarificationChoice.trim() : null;
+  const rawCrisis = classifyCrisisRisk(rawNotes);
+
+  if (rawCrisis.level === "AMBIGUOUS" && !rawClarificationChoice) {
+    recordAiCallMetric({
+      userId,
+      source: "CRISIS_CLARIFICATION_BYPASS",
+      latencyMs: Date.now() - reqStart,
+      fallbackUsed: false,
+      crisisBypass: true,
+    });
+    sendSuccess(
+      res,
+      {
+        diagnosisSummary: CRISIS_AMBIGUOUS_CLARIFICATION_TEXT,
+        generationSource: "CRISIS_CLARIFICATION_BYPASS",
+        escalationFlag: true,
+        fallbackUsed: false,
+      },
+      200
+    );
+    return;
+  }
+
+  if (rawCrisis.level === "CRISIS") {
+    recordAiCallMetric({
+      userId,
+      source: "CRISIS_SAFETY_BYPASS",
+      latencyMs: Date.now() - reqStart,
+      fallbackUsed: false,
+      crisisBypass: true,
+    });
+    const crisisRecord = {
+      userId,
+      dominantMediator: "EXAM_ACUTE_STRESS",
+      diagnosisSummary: CRISIS_RESPONSE_TEXT,
+      isotemporalActionPlan: "Tidak ada rencana aktivitas fisik. Diberikan protokol rujukan krisis.",
+      recommendedMetsToday: 0,
+      scientificCitationNote: "Protokol keselamatan kesehatan mental terpadu.",
+    };
+    const savedCrisis = await prisma.aiCoachingInsight
+      .create({ data: crisisRecord })
+      .catch(() => ({ id: "crisis-bypass-ephemeral", createdAt: new Date(), isCompleted: false, ...crisisRecord }));
+    const { recommendedMetsToday: _omit, ...restCrisis } = savedCrisis;
+    sendSuccess(
+      res,
+      {
+        ...restCrisis,
+        generationSource: "CRISIS_SAFETY_BYPASS",
+        model: env.OLLAMA_MODEL,
+        escalationFlag: true,
+        fallbackUsed: false,
+      },
+      201
+    );
+    return;
+  }
+
+  // 2. Untuk permintaan NON-KRISIS: terapkan rate limiter terlebih dahulu, baru validasi Zod.
+  if (!consumeRateLimiter(aiGenerateLimiter, req, res)) {
+    return;
+  }
+
   let userNotes: string | null = null;
   let clarificationChoice: string | null = null;
   let movementChoice: string | null = null;
@@ -115,29 +214,8 @@ aiCoachRouter.post(
     chatHistory = parsedBody.data.chatHistory ?? [];
   }
 
-  // 1. Jalur krisis tetap dicek paling awal (tanpa memanggil LLM; tetap jalan meski AI server down)
   const crisisAssessment = classifyCrisisRisk(userNotes);
   const isCrisis = crisisAssessment.level !== "NONE";
-
-  if (crisisAssessment.level === "AMBIGUOUS" && !clarificationChoice) {
-    recordAiCallMetric({
-      userId,
-      source: "CRISIS_CLARIFICATION_BYPASS",
-      latencyMs: Date.now() - reqStart,
-      fallbackUsed: false,
-      crisisBypass: true,
-    });
-    sendSuccess(
-      res,
-      {
-        diagnosisSummary: CRISIS_AMBIGUOUS_CLARIFICATION_TEXT,
-        generationSource: "CRISIS_CLARIFICATION_BYPASS",
-        escalationFlag: true,
-      },
-      200
-    );
-    return;
-  }
 
   // 1b. Sapaan ringan atau ucapan terima kasih tanpa keluhan -> balas ramah tanpa resep klinis
   if (!isCrisis && userNotes && !clarificationChoice && !movementChoice) {
@@ -193,10 +271,9 @@ aiCoachRouter.post(
     }
   }
 
-  const todayStart = toUtcDateOnly(new Date());
-  const todayIso = todayStart.toISOString().slice(0, 10);
-  const since7Days = new Date(todayStart);
-  since7Days.setUTCDate(since7Days.getUTCDate() - 6);
+  const tz = await getUserTimeZone(userId);
+  const todayIso = getLocalDateKey(new Date(), tz);
+  const since7Days = toCalendarDateOnly(shiftDateKey(todayIso, -6), tz);
 
   const [logs, latestAssessment, recentInsights, todayTotals, schedules, userProfile] = await Promise.all([
     prisma.dailyWellbeingLog.findMany({
@@ -212,7 +289,7 @@ aiCoachRouter.post(
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
-    getDailyActivityAndSedentaryTotals(userId, todayStart),
+    getDailyActivityAndSedentaryTotals(userId, todayIso, tz),
     typeof prisma.academicSchedule?.findMany === "function"
       ? prisma.academicSchedule
           .findMany({
@@ -231,7 +308,7 @@ aiCoachRouter.post(
       : Promise.resolve(null),
   ]);
 
-  const todayLog = logs.find((log) => log.logDate.toISOString().slice(0, 10) === todayIso);
+  const todayLog = logs.find((log) => formatCalendarDateKey(log.logDate, tz) === todayIso);
   const totalSedentaryHours = Math.max(
     todayTotals.totalSedentaryHours,
     todayLog?.totalSedentaryHours ?? 0
@@ -257,7 +334,7 @@ aiCoachRouter.post(
       triadPillarsMet: todayLog ? todayLog.triadPillarsMet : 0,
     },
     history7Days: logs.map((log) => ({
-      logDate: log.logDate.toISOString().slice(0, 10),
+      logDate: formatCalendarDateKey(log.logDate, tz),
       totalSedentaryHours: log.totalSedentaryHours,
       totalMvpaMinutes: log.totalMvpaMinutes,
       sleepHours: log.sleepHours,
@@ -391,34 +468,47 @@ aiCoachRouter.post(
     detectAcademicOrFollowupQuery(userNotes, chatHistory)
   ) {
     let convQueueMeta = { queuePosition: 0, queuedWaitMs: 0 };
+    let queueBypassReason: "AI_QUEUE_FULL" | undefined;
+    const convInput = {
+      userNotes,
+      chatHistory,
+      todayTotals: {
+        totalSedentaryHours,
+        totalMvpaMinutes,
+        sleepHours: todayLog ? todayLog.sleepHours : null,
+        pss4TotalScore: todayLog ? todayLog.pss4TotalScore : null,
+      },
+      schedules,
+      userName: userProfile?.name,
+    };
+
     const convReply = await aiInferenceQueue
       .run(async (qMeta) => {
         convQueueMeta = { queuePosition: qMeta.queuePosition, queuedWaitMs: qMeta.queuedWaitMs };
-        return generateFreeformAcademicCoachReply({
-          userNotes,
-          chatHistory,
-          todayTotals: {
-            totalSedentaryHours,
-            totalMvpaMinutes,
-            sleepHours: todayLog ? todayLog.sleepHours : null,
-            pss4TotalScore: todayLog ? todayLog.pss4TotalScore : null,
-          },
-          schedules,
-          userName: userProfile?.name,
-        });
+        return generateFreeformAcademicCoachReply(convInput);
       })
       .catch((err: any) => {
-        if (err?.code === "AI_QUEUE_FULL") recordAiQueueRejected(userId);
+        if (err?.code === "AI_QUEUE_FULL") {
+          recordAiQueueRejected(userId);
+          queueBypassReason = "AI_QUEUE_FULL";
+          return {
+            text: buildAcademicConversationalFallback(convInput),
+            source: "ACADEMIC_FALLBACK" as const,
+            model: env.OLLAMA_MODEL,
+            fallbackReason: "AI_QUEUE_FULL" as const,
+          };
+        }
         throw err;
       });
 
+    const isFallback = convReply.source.includes("FALLBACK");
     recordAiCallMetric({
       userId,
       source: convReply.source,
       latencyMs: Date.now() - reqStart,
       queuedWaitMs: convQueueMeta.queuedWaitMs,
       queuePosition: convQueueMeta.queuePosition,
-      fallbackUsed: convReply.source.includes("FALLBACK"),
+      fallbackUsed: isFallback,
     });
 
     sendSuccess(
@@ -428,6 +518,10 @@ aiCoachRouter.post(
         generationSource: convReply.source,
         model: convReply.model,
         escalationFlag: false,
+        fallbackUsed: isFallback,
+        ...(queueBypassReason || convReply.fallbackReason
+          ? { fallbackReason: queueBypassReason ?? convReply.fallbackReason }
+          : {}),
         queueInfo: convQueueMeta,
       },
       200
@@ -436,10 +530,11 @@ aiCoachRouter.post(
   }
 
   let clinicalQueueMeta = { queuePosition: 0, queuedWaitMs: 0 };
+  let clinicalQueueBypassReason: "AI_QUEUE_FULL" | undefined;
   const runClinical = () =>
     generateClinicalWellbeingInsight(telemetryInput, { forcedJenisGerak });
 
-  const { insight, source, model, escalationFlag } = isCrisis
+  const { insight, source, model, escalationFlag, fallbackReason } = isCrisis
     ? await runClinical()
     : await aiInferenceQueue
         .run(async (qMeta) => {
@@ -450,9 +545,22 @@ aiCoachRouter.post(
           return runClinical();
         })
         .catch((err: any) => {
-          if (err?.code === "AI_QUEUE_FULL") recordAiQueueRejected(userId);
+          if (err?.code === "AI_QUEUE_FULL") {
+            recordAiQueueRejected(userId);
+            clinicalQueueBypassReason = "AI_QUEUE_FULL";
+            return {
+              insight: buildDeterministicFallbackInsight(telemetryInput, { forcedJenisGerak }),
+              source: "CLINICAL_FALLBACK" as const,
+              model: env.OLLAMA_MODEL,
+              escalationFlag: true,
+              fallbackReason: "AI_QUEUE_FULL" as const,
+            };
+          }
           throw err;
         });
+
+  const resolvedFallbackReason = clinicalQueueBypassReason ?? fallbackReason;
+  const isClinicalFallback = source.includes("FALLBACK");
 
   recordAiCallMetric({
     userId,
@@ -460,7 +568,7 @@ aiCoachRouter.post(
     latencyMs: Date.now() - reqStart,
     queuedWaitMs: clinicalQueueMeta.queuedWaitMs,
     queuePosition: clinicalQueueMeta.queuePosition,
-    fallbackUsed: source.includes("FALLBACK"),
+    fallbackUsed: isClinicalFallback,
     crisisBypass: source === "CRISIS_SAFETY_BYPASS",
   });
 
@@ -477,7 +585,11 @@ aiCoachRouter.post(
 
   if (source === "CRISIS_SAFETY_BYPASS") {
     const { recommendedMetsToday: _omit, ...rest } = saved;
-    sendSuccess(res, { ...rest, generationSource: source, model, escalationFlag }, 201);
+    sendSuccess(
+      res,
+      { ...rest, generationSource: source, model, escalationFlag, fallbackUsed: false },
+      201
+    );
     return;
   }
 
@@ -505,6 +617,13 @@ aiCoachRouter.post(
     userRecentMovementOptionsCache.delete(userId);
   }
 
+  const httpStatus =
+    resolvedFallbackReason === "AI_QUEUE_FULL" ||
+    resolvedFallbackReason === "HF_429" ||
+    resolvedFallbackReason === "CIRCUIT_OPEN"
+      ? 200
+      : 201;
+
   sendSuccess(
     res,
     {
@@ -512,10 +631,12 @@ aiCoachRouter.post(
       generationSource: source,
       model,
       escalationFlag,
+      fallbackUsed: isClinicalFallback,
+      ...(resolvedFallbackReason ? { fallbackReason: resolvedFallbackReason } : {}),
       movementOptions: movementOptionsShown.length > 0 ? movementOptionsShown : undefined,
       movementOptionsShown,
     },
-    201
+    httpStatus
   );
 });
 

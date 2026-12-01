@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.ts";
@@ -51,6 +52,7 @@ function sanitizeUser(user: {
   nim: string;
   email: string;
   department: string;
+  timezone?: string;
   weeklyMetsTarget: number;
   targetRecoveryScore?: number | null;
   currentStreakDays: number;
@@ -63,6 +65,7 @@ function sanitizeUser(user: {
     nim: user.nim,
     email: user.email,
     department: user.department,
+    timezone: user.timezone ?? "Asia/Jakarta",
     weeklyMetsTarget: user.weeklyMetsTarget,
     targetRecoveryScore: user.targetRecoveryScore ?? 40,
     currentStreakDays: user.currentStreakDays,
@@ -144,7 +147,12 @@ authRouter.post("/demo", async (_req, res) => {
     );
   }
 
-  const token = signAuthToken({ sub: demoUser.id, email: demoUser.email });
+  const token = signAuthToken({
+    sub: demoUser.id,
+    email: demoUser.email,
+    isDemo: true,
+    demoSessionId: crypto.randomUUID(),
+  });
   sendSuccess(res, { token, user: sanitizeUser(demoUser) });
 });
 

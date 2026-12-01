@@ -3,6 +3,7 @@ import fs from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
 import test, { after, before, beforeEach } from "node:test";
+import { getLocalDateKey, getLocalDayOfWeek, shiftDateKey } from "../../shared/date/localDate.ts";
 import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
 import { prisma } from "./lib/prisma.ts";
@@ -15,9 +16,11 @@ import {
   CHECK_IN_CLOSING_SENTENCE,
   setOllamaCallerForTest,
 } from "./services/ollamaCoach.ts";
+import { hfAiCircuitBreaker } from "./services/resilience.ts";
 
 process.env.NODE_ENV = "test";
 env.OLLAMA_BASE_URL = "http://127.0.0.1:19999";
+env.OLLAMA_ENABLED = "false";
 let server: Server;
 let baseUrl = "";
 const DEMO_USER_ID = "demo-user-test-id";
@@ -27,6 +30,7 @@ beforeEach(() => {
   aiGenerateLimiter.reset();
   authLoginLimiter.reset();
   authRegisterLimiter.reset();
+  hfAiCircuitBreaker.reset();
 });
 
 /** Mengganti sementara model delegate Prisma (Proxy) selama eksekusi tes lalu mengembalikannya. */
@@ -148,11 +152,8 @@ test("Alur lengkap Auth Demo -> Wellbeing PSS-4 -> Activities -> AI Coach (mocke
         findUnique: async () => null,
         deleteMany: async () => ({ count: 1 }),
         findMany: async (args?: { orderBy?: { logDate?: "asc" | "desc" } }) => {
-          const now = new Date();
-          const todayIso = now.toISOString().slice(0, 10);
-          const yest = new Date(now);
-          yest.setUTCDate(yest.getUTCDate() - 1);
-          const yesterdayIso = yest.toISOString().slice(0, 10);
+          const todayIso = getLocalDateKey();
+          const yesterdayIso = shiftDateKey(todayIso, -1);
           const rows = [
             {
               logDate: new Date(`${todayIso}T00:00:00.000Z`),
@@ -492,7 +493,7 @@ test("POST /ai-coach/generate pada pertanyaan jadwal/strategi kuliah memakai kon
     xpPoints: 100,
     createdAt: new Date(),
   };
-  const todayDay = new Date().getDay() === 0 ? 7 : new Date().getDay();
+  const todayDay = getLocalDayOfWeek();
 
   await withStubbedPrisma(
     {
@@ -571,7 +572,7 @@ test("POST /ai-coach/generate pada topik akademik & jadwal KRS memakai mode perc
       academicSchedule: {
         findMany: async () => [
           {
-            dayOfWeek: new Date().getDay() === 0 ? 7 : new Date().getDay(),
+            dayOfWeek: getLocalDayOfWeek(),
             subjectName: "Pemrograman Web",
             creditHours: 3,
             isPracticum: true,

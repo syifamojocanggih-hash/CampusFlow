@@ -17,6 +17,7 @@ import {
   type StepEventDetail,
   type CadenceIntensity,
 } from "@/utils/pedometerSensor";
+import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 
 interface PedometerCardProps {
@@ -146,7 +147,7 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     }
 
     // Muat akumulasi langkah & METs hari ini dari database MySQL
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = getLocalDateKey();
     api
       .getPhysicalActivities(7)
       .then((res) => {
@@ -222,7 +223,7 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     if (totalSteps === 0) return;
     try {
       await api.submitPhysicalActivity({
-        activityDate: new Date().toISOString().slice(0, 10),
+        activityDate: getLocalDateKey(),
         intensityType: intensityType === "VIGOROUS" ? "VIGOROUS" : intensityType === "WALKING" ? "WALKING" : "MODERATE",
         durationMinutes: Math.max(1, Math.round(totalSteps / 100)),
         stepsCount: totalSteps,

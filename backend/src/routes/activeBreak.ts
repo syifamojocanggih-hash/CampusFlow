@@ -1,12 +1,18 @@
 import { Router, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { BURNOUT_CONSTANTS } from "../../../shared/contracts/index.ts";
+import {
+  getLocalDateKey,
+  getLocalDayUtcRange,
+  shiftDateKey,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 import { osLockService } from "../services/osLockService.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const activeBreakRouter = Router();
 
@@ -54,7 +60,8 @@ activeBreakRouter.post(
       }
 
       // Sinkronkan DailyFussionLog hari terkait agar Recovery Score (+10 poin) langsung tercermin
-      const updatedBurnout = await recalculateTodayBurnoutLog(userId, startDateTime);
+      const tz = await getUserTimeZone(userId);
+      const updatedBurnout = await recalculateTodayBurnoutLog(userId, startDateTime, tz);
       invalidateUserReadCache(userId);
 
       sendSuccess(
@@ -84,10 +91,11 @@ activeBreakRouter.get(
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.sub;
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const tomorrow = new Date(today);
-      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tz = await getUserTimeZone(userId);
+      const { dateKey: localDateKey, startUtc: today, endUtc: tomorrow } = getLocalDayUtcRange(
+        new Date(),
+        tz
+      );
 
       const sessions = await prisma.activeBreakSession.findMany({
         where: {
@@ -101,8 +109,6 @@ activeBreakRouter.get(
       const totalDurationMins = Number(
         sessions.reduce((sum, s) => sum + s.durationMins, 0).toFixed(2)
       );
-
-      const localDateKey = toUtcDateOnly(new Date()).toISOString().slice(0, 10);
 
       sendSuccess(res, {
         logDate: localDateKey,
@@ -127,12 +133,12 @@ activeBreakRouter.get(
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.sub;
+      const tz = await getUserTimeZone(userId);
       const rawDays = Number(req.query.days ?? 14);
       const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.floor(rawDays))) : 14;
 
-      const startDate = new Date();
-      startDate.setHours(0, 0, 0, 0);
-      startDate.setDate(startDate.getDate() - (days - 1));
+      const startKey = shiftDateKey(getLocalDateKey(new Date(), tz), -(days - 1));
+      const { startUtc: startDate } = getLocalDayUtcRange(startKey, tz);
 
       const sessions = await prisma.activeBreakSession.findMany({
         where: {

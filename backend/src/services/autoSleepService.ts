@@ -3,8 +3,15 @@ import type {
   SleepClinicalStatus,
   SleepDetectionSource,
 } from "../../../shared/contracts/index.ts";
+import {
+  formatLocalTimeHHMM,
+  getLocalDateKey,
+  shiftDateKey,
+  toCalendarDateOnly,
+  zonedWallTimeToUtcMs,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "./burnoutSync.ts";
+import { recalculateTodayBurnoutLog } from "./burnoutSync.ts";
 import {
   calculatePss4Score,
   classifyPss4Severity,
@@ -12,9 +19,11 @@ import {
   evaluate24HourTriad,
 } from "./clinicalScoring.ts";
 import { getDailyActivityAndSedentaryTotals } from "./dailyAggregation.ts";
+import { getUserTimeZone } from "./userTimeZone.ts";
 
 export interface ComputeAutoSleepInput {
   logDate?: string;
+  timeZone?: string;
   lastActiveTimestamp?: number;
   firstWakeTimestamp?: number;
   bedTime?: string; // HH:mm
@@ -25,39 +34,31 @@ export interface ComputeAutoSleepInput {
   isConfirmed?: boolean;
 }
 
-export function formatTimeHHMM(timestampMs: number): string {
-  const d = new Date(timestampMs);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+export function formatTimeHHMM(timestampMs: number, timeZone?: string): string {
+  return formatLocalTimeHHMM(timestampMs, timeZone);
 }
 
 export function parseHHMMToTimestamps(
   bedTime: string,
   wakeTime: string,
-  referenceDateStr?: string
+  referenceDateStr?: string,
+  timeZone?: string
 ): { lastActiveTimestamp: number; firstWakeTimestamp: number } {
-  const baseDate = referenceDateStr
-    ? new Date(`${referenceDateStr.slice(0, 10)}T00:00:00`)
-    : new Date();
+  const dateKey = referenceDateStr
+    ? getLocalDateKey(referenceDateStr, timeZone)
+    : getLocalDateKey(new Date(), timeZone);
 
   const [bedH = 23, bedM = 30] = bedTime.split(":").map((n) => Number(n) || 0);
   const [wakeH = 6, wakeM = 30] = wakeTime.split(":").map((n) => Number(n) || 0);
 
-  const wakeDate = new Date(baseDate);
-  wakeDate.setHours(wakeH, wakeM, 0, 0);
-
-  const bedDate = new Date(baseDate);
-  bedDate.setHours(bedH, bedM, 0, 0);
-
-  // Jika jam tidur >= jam bangun (misal tidur 23:15, bangun 06:45), berarti jam tidur adalah malam sebelumnya
-  if (bedDate.getTime() >= wakeDate.getTime()) {
-    bedDate.setDate(bedDate.getDate() - 1);
-  }
+  const wakeTs = zonedWallTimeToUtcMs(dateKey, wakeH, wakeM, 0, timeZone);
+  const crossesMidnight = bedH > wakeH || (bedH === wakeH && bedM >= wakeM);
+  const bedDateKey = crossesMidnight ? shiftDateKey(dateKey, -1) : dateKey;
+  const bedTs = zonedWallTimeToUtcMs(bedDateKey, bedH, bedM, 0, timeZone);
 
   return {
-    lastActiveTimestamp: bedDate.getTime(),
-    firstWakeTimestamp: wakeDate.getTime(),
+    lastActiveTimestamp: bedTs,
+    firstWakeTimestamp: wakeTs,
   };
 }
 
@@ -90,13 +91,11 @@ export function calculateSleepRecoveryPoints(sleepHours: number): number {
 }
 
 export function computeAutoSleepRecord(input: ComputeAutoSleepInput): AutoSleepRecordDTO {
-  const now = new Date();
+  const tz = input.timeZone;
   const logDate =
     input.logDate && /^\d{4}-\d{2}-\d{2}/.test(input.logDate)
       ? input.logDate.slice(0, 10)
-      : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-          now.getDate()
-        ).padStart(2, "0")}`;
+      : getLocalDateKey(new Date(), tz);
 
   const source: SleepDetectionSource = input.source ?? "OVERNIGHT_INACTIVITY";
 
@@ -123,18 +122,17 @@ export function computeAutoSleepRecord(input: ComputeAutoSleepInput): AutoSleepR
     lastActiveTimestamp = input.lastActiveTimestamp;
     firstWakeTimestamp = input.firstWakeTimestamp;
   } else if (input.bedTime && input.wakeTime) {
-    const parsed = parseHHMMToTimestamps(input.bedTime, input.wakeTime, logDate);
+    const parsed = parseHHMMToTimestamps(input.bedTime, input.wakeTime, logDate, tz);
     lastActiveTimestamp = parsed.lastActiveTimestamp;
     firstWakeTimestamp = parsed.firstWakeTimestamp;
   } else if (typeof input.sleepHours === "number" && input.sleepHours > 0) {
-    // Jika hanya sleepHours yang diberikan, proyeksikan mundur dari jam 06:30 pagi
-    const wakeAnchor = new Date(`${logDate}T06:30:00`);
-    firstWakeTimestamp = wakeAnchor.getTime();
+    // Jika hanya sleepHours yang diberikan, proyeksikan mundur dari jam 06:30 pagi di zona waktu user
+    firstWakeTimestamp = zonedWallTimeToUtcMs(logDate, 6, 30, 0, tz);
     const totalGapMs = (input.sleepHours + sleepLatencyMins / 60) * 3_600_000;
     lastActiveTimestamp = firstWakeTimestamp - totalGapMs;
   } else {
     // Baseline default cerdas: 23:15 -> 06:45 (7.5 jam raw, -15m latency = 7.3 jam)
-    const parsed = parseHHMMToTimestamps("23:15", "06:45", logDate);
+    const parsed = parseHHMMToTimestamps("23:15", "06:45", logDate, tz);
     lastActiveTimestamp = parsed.lastActiveTimestamp;
     firstWakeTimestamp = parsed.firstWakeTimestamp;
   }
@@ -150,8 +148,8 @@ export function computeAutoSleepRecord(input: ComputeAutoSleepInput): AutoSleepR
       : Math.max(0.5, rawInactiveHours - sleepLatencyMins / 60);
 
   const sleepHours = Number(Math.min(16.0, Math.max(0.5, computedNetSleep)).toFixed(1));
-  const bedTime = input.bedTime || formatTimeHHMM(lastActiveTimestamp);
-  const wakeTime = input.wakeTime || formatTimeHHMM(firstWakeTimestamp);
+  const bedTime = input.bedTime || formatTimeHHMM(lastActiveTimestamp, tz);
+  const wakeTime = input.wakeTime || formatTimeHHMM(firstWakeTimestamp, tz);
   const sleepQualityScore = inferSleepQualityScore(sleepHours, bedTime);
   const recoveryPoints = calculateSleepRecoveryPoints(sleepHours);
   const clinicalStatus = classifySleepClinicalStatus(sleepHours);
@@ -185,12 +183,17 @@ export function computeAutoSleepRecord(input: ComputeAutoSleepInput): AutoSleepR
  * Menyimpan hasil deteksi jam tidur otomatis ke DailyWellbeingLog & DailyFussionLog,
  * serta menghitung ulang 24-Hour Movement Triad dan Burnout Risk Index hari tersebut.
  */
-export async function syncAutoSleepToDatabase(userId: string, record: AutoSleepRecordDTO) {
-  const utcLogDate = toUtcDateOnly(record.logDate);
+export async function syncAutoSleepToDatabase(
+  userId: string,
+  record: AutoSleepRecordDTO,
+  explicitTimeZone?: string
+) {
+  const tz = await getUserTimeZone(userId, explicitTimeZone);
+  const utcLogDate = toCalendarDateOnly(record.logDate, tz);
 
   const [{ totalSedentaryHours, totalMvpaMinutes }, existingWellbeing, existingFussion] =
     await Promise.all([
-      getDailyActivityAndSedentaryTotals(userId, record.logDate),
+      getDailyActivityAndSedentaryTotals(userId, record.logDate, tz),
       prisma.dailyWellbeingLog.findUnique({
         where: { userId_logDate: { userId, logDate: utcLogDate } },
       }),
@@ -283,7 +286,7 @@ export async function syncAutoSleepToDatabase(userId: string, record: AutoSleepR
     });
   }
 
-  const burnoutSummary = await recalculateTodayBurnoutLog(userId, record.logDate);
+  const burnoutSummary = await recalculateTodayBurnoutLog(userId, record.logDate, tz);
 
   // Perbarui streak harian user
   const allRecentLogs = await prisma.dailyWellbeingLog.findMany({

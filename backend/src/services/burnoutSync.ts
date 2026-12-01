@@ -1,6 +1,13 @@
 import { BURNOUT_CONSTANTS } from "../../../shared/contracts/index.ts";
+import {
+  formatCalendarDateKey,
+  getLocalDayOfWeek,
+  getLocalDayUtcRange,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { calculateBurnoutRiskIndex } from "./burnoutScoring.ts";
+import { getDefaultAppTimeZone, getUserTimeZone } from "./userTimeZone.ts";
 
 export interface RecalculatedBurnoutSummary {
   fussionLogId: string;
@@ -14,21 +21,19 @@ export interface RecalculatedBurnoutSummary {
   verifiedBreakCount: number;
   burnoutIndex: number;
   status: "LOW" | "MODERATE" | "HIGH";
+  floorApplied: boolean;
+  floorReason: string | null;
 }
 
 /**
- * Mengonversi tanggal lokal atau string YYYY-MM-DD ke UTC midnight (00:00:00.000Z)
- * agar selalu konsisten dengan tipe kolom MySQL @db.Date di Prisma (bebas bug timezone).
+ * Mengonversi tanggal atau instant ke UTC midnight kalender lokal user (00:00:00.000Z)
+ * untuk penyimpanan di kolom MySQL `@db.Date` agar bebas bug UTC vs server-local TZ.
  */
-export function toUtcDateOnly(input?: Date | string): Date {
-  if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}/.test(input)) {
-    return new Date(`${input.slice(0, 10)}T00:00:00.000Z`);
-  }
-  const d = input instanceof Date ? input : new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return new Date(`${yyyy}-${mm}-${dd}T00:00:00.000Z`);
+export function toUtcDateOnly(
+  input?: Date | string,
+  timeZone: string = getDefaultAppTimeZone()
+): Date {
+  return toCalendarDateOnly(input, timeZone);
 }
 
 /**
@@ -37,17 +42,17 @@ export function toUtcDateOnly(input?: Date | string): Date {
  */
 export async function recalculateTodayBurnoutLog(
   userId: string,
-  referenceDate: Date | string = new Date()
+  referenceDate: Date | string = new Date(),
+  explicitTimeZone?: string
 ): Promise<RecalculatedBurnoutSummary> {
-  const targetDate = toUtcDateOnly(referenceDate);
-  const dateStr = targetDate.toISOString().slice(0, 10);
+  const tz = await getUserTimeZone(userId, explicitTimeZone);
+  const targetDate = toCalendarDateOnly(referenceDate, tz);
+  const dateStr = formatCalendarDateKey(targetDate, tz);
 
-  // Rentang waktu sesi Active Break dalam hari kalender lokal
-  const localDayStart = new Date(`${dateStr}T00:00:00`);
-  const localDayEnd = new Date(localDayStart);
-  localDayEnd.setDate(localDayEnd.getDate() + 1);
+  // Rentang waktu sesi Active Break dalam hari kalender lokal user (UTC instant)
+  const { startUtc: localDayStart, endUtc: localDayEnd } = getLocalDayUtcRange(dateStr, tz);
 
-  const dayOfWeek = targetDate.getUTCDay() === 0 ? 7 : targetDate.getUTCDay();
+  const dayOfWeek = getLocalDayOfWeek(dateStr, tz);
 
   const [todaySchedules, verifiedBreakCount, existingLog, wellbeingLog] = await Promise.all([
     prisma.academicSchedule.findMany({
@@ -96,7 +101,8 @@ export async function recalculateTodayBurnoutLog(
     totalScreenHours,
     sleepHours,
     verifiedBreakCount,
-    targetDate
+    dateStr,
+    tz
   );
 
   let updatedLog;
@@ -167,5 +173,7 @@ export async function recalculateTodayBurnoutLog(
     verifiedBreakCount,
     burnoutIndex: calc.burnoutIndex,
     status: calc.status,
+    floorApplied: calc.floorApplied,
+    floorReason: calc.floorReason,
   };
 }

@@ -12,7 +12,7 @@
     "dev": "node scripts/dev.mjs",
     "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
     "lint": "node scripts/lint.mjs",
-    "test:shared": "node --test shared/vision/poseHeuristics.test.ts",
+    "test:shared": "node --test shared/vision/poseHeuristics.test.ts shared/date/localDate.test.ts shared/burnout/burnoutEngine.test.ts",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "build:backend": "npm --prefix backend run build",

@@ -24,6 +24,7 @@ import { z } from "zod";
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4100),
+  APP_TIMEZONE: z.string().min(1).default("Asia/Jakarta"),
   DATABASE_URL: z.string().min(1).default("mysql://root:password@localhost:3306/campusflow"),
   JWT_SECRET: z.string().min(8).default("campusflow_dev_secret_key_change_in_prod"),
   OLLAMA_ENABLED: z
@@ -37,6 +38,12 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().default(""),
   GEMINI_MODEL: z.string().default("gemini-3.6-flash"),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
+  AI_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(20),
+  DEMO_AI_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(120),
+  KRS_UPLOAD_PER_DAY: z.coerce.number().int().positive().default(20),
+  DEMO_KRS_UPLOAD_PER_DAY: z.coerce.number().int().positive().default(100),
+  CACHE_ENABLED: z.enum(["true", "false"]).default("true"),
+  ADMIN_METRICS_TOKEN: z.string().optional().default(""),
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
   VAPID_SUBJECT: z.string().default("mailto:admin@campusflow.id"),

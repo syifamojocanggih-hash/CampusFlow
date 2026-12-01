@@ -1,16 +1,25 @@
 import { Router, type Response, type NextFunction } from "express";
 import { z } from "zod";
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  getLocalDayUtcRange,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateBurnoutRiskIndex } from "../services/burnoutScoring.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import {
   buildUserCacheKey,
   DASHBOARD_CACHE_TTL_MS,
   invalidateUserReadCache,
   userReadCache,
 } from "../services/cache.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const burnoutRouter = Router();
 
@@ -30,10 +39,12 @@ const calculateBurnoutPayloadSchema = z.object({
 burnoutRouter.get("/today", async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.sub;
-    const today = toUtcDateOnly();
+    const tz = await getUserTimeZone(userId);
+    const todayKey = getLocalDateKey(new Date(), tz);
+    const today = toCalendarDateOnly(todayKey, tz);
 
     const [recalculated, todayWellbeing] = await Promise.all([
-      recalculateTodayBurnoutLog(userId, today),
+      recalculateTodayBurnoutLog(userId, todayKey, tz),
       prisma.dailyWellbeingLog.findUnique({
         where: {
           userId_logDate: {
@@ -55,6 +66,8 @@ burnoutRouter.get("/today", async (req: AuthenticatedRequest, res: Response, nex
       verifiedBreakCount: recalculated.verifiedBreakCount,
       burnoutIndex: recalculated.burnoutIndex,
       status: recalculated.status,
+      floorApplied: recalculated.floorApplied,
+      floorReason: recalculated.floorReason,
       isEstimated: !todayWellbeing,
     });
   } catch (error) {
@@ -72,19 +85,20 @@ async function handleCalculateBurnout(
 ) {
   try {
     const userId = req.user!.sub;
+    const tz = await getUserTimeZone(userId);
     const parsed = calculateBurnoutPayloadSchema.parse(req.body);
 
-    const targetDate = toUtcDateOnly(parsed.logDate);
-    const dateStr = targetDate.toISOString().slice(0, 10);
+    const dateStr = parsed.logDate
+      ? formatCalendarDateKey(parsed.logDate, tz)
+      : getLocalDateKey(new Date(), tz);
+    const targetDate = toCalendarDateOnly(dateStr, tz);
 
-    const dayOfWeek = targetDate.getUTCDay() === 0 ? 7 : targetDate.getUTCDay();
+    const dayOfWeek = getLocalDayOfWeek(dateStr, tz);
     const schedules = await prisma.academicSchedule.findMany({
       where: { userId, dayOfWeek },
     });
 
-    const localDayStart = new Date(`${dateStr}T00:00:00`);
-    const localDayEnd = new Date(localDayStart);
-    localDayEnd.setDate(localDayEnd.getDate() + 1);
+    const { startUtc: localDayStart, endUtc: localDayEnd } = getLocalDayUtcRange(dateStr, tz);
 
     const verifiedBreakCount = await prisma.activeBreakSession.count({
       where: {
@@ -106,7 +120,8 @@ async function handleCalculateBurnout(
       totalScreenHours,
       parsed.sleepHours,
       verifiedBreakCount,
-      targetDate
+      dateStr,
+      tz
     );
 
     const log = await prisma.dailyFussionLog.upsert({
@@ -141,7 +156,11 @@ async function handleCalculateBurnout(
     });
 
     invalidateUserReadCache(userId);
-    sendSuccess(res, log);
+    sendSuccess(res, {
+      ...log,
+      floorApplied: calc.floorApplied,
+      floorReason: calc.floorReason,
+    });
   } catch (error) {
     next(error);
   }
@@ -166,17 +185,18 @@ burnoutRouter.post("/calculate-today", handleCalculateBurnout);
 burnoutRouter.get("/history", async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.sub;
+    const tz = await getUserTimeZone(userId);
     const rawDays = Number(req.query.days ?? 14);
     const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.floor(rawDays))) : 14;
+    const todayKey = getLocalDateKey(new Date(), tz);
 
-    const cacheKey = buildUserCacheKey(userId, `burnout-history:${days}`);
+    const cacheKey = buildUserCacheKey(userId, `burnout-history:${days}`, todayKey);
     const cached = userReadCache.get(cacheKey);
     if (cached) {
       return sendSuccess(res, cached);
     }
 
-    const startDate = toUtcDateOnly();
-    startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
+    const startDate = toCalendarDateOnly(shiftDateKey(todayKey, -(days - 1)), tz);
 
     const logs = await prisma.dailyFussionLog.findMany({
       where: {
@@ -188,7 +208,7 @@ burnoutRouter.get("/history", async (req: AuthenticatedRequest, res: Response, n
 
     const items = logs.map((log) => ({
       id: log.id,
-      logDate: log.logDate.toISOString().split("T")[0],
+      logDate: formatCalendarDateKey(log.logDate, tz),
       totalScreenTimeMins: log.totalScreenTimeMins,
       sleepHours: log.sleepHours,
       academicLoadScore: log.academicLoadScore,

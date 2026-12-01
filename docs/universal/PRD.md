@@ -31,16 +31,17 @@ CampusFlow beralih dari aplikasi pengingat pasif menjadi **Academic Strava**: pl
 
 ## Bagian 02 — Formulasi Matematika: Algoritma Burnout Risk Index
 
-Metrik kesimpulan harian tunggal dihitung dengan model *Effort-Recovery*:
+Metrik kesimpulan harian tunggal dihitung secara terpusat di `shared/burnout/burnoutEngine.ts` dengan model *Effort-Recovery* terkalibrasi (beserta *Safety Floor* non-kompensatoris untuk tidur `< 4 jam` & ujian `H-0..H-2`; sedangkan *sedentary* dan *MVPA* dievaluasi secara paralel di *24-Hour Movement Triad*):
 
-$$\text{Burnout Risk Index} = (\text{Academic Load Score} + \text{Screen Time Fatigue}) - \text{Recovery Score}$$
+$$\text{raw} = \text{AcademicStrain} + \text{ScreenStrain} + \text{SleepDeficitStrain} - \text{EffectiveBreakRelief} - \text{OptimalSleepBonus}$$
 
 ```
-   [ FAKTOR BEBAN / PENINGKAT STRES ]                [ FAKTOR PEMULIHAN / PENURUN STRES ]
-   • Academic Load Score (Bobot SKS + H-7 Ujian)   • Kualitas & Durasi Tidur ((Jam / 8) * 40)
-   • Screen Time Fatigue ((Jam Layar - 8) * 2.5)    • Active Break Terverifikasi (Jumlah * 10)
-                                ╲                  ╱
-                                 ▼                ▼
+   [ FAKTOR BEBAN TERKALIBRASI ]                     [ PEMULIHAN, REDAMAN, & SAFETY FLOOR ]
+   • AcademicStrain = min(40, AL * 3.0)             • SleepDeficitStrain = min(35, max(0, 8 - Tidur) * 6.0)
+   • ScreenStrain   = min(35, min(H,8)*2 + ST*1.5)  • BreakRelief Diredam Proporsional (0.25x..1.0x defisit)
+                                                    • Safety Floor: Tidur < 4j / Ujian <= H-2 (Min. Kuning/Merah)
+                                 ╲                  ╱
+                                  ▼                ▼
                           ┌───────────────────────────────┐
                           │   BURNOUT RISK INDEX (0–100)  │
                           ├───────────────────────────────┤
@@ -66,7 +67,7 @@ $$\text{Burnout Risk Index} = (\text{Academic Load Score} + \text{Screen Time Fa
    - Tidur ideal (7–9 jam) memberikan kontribusi hingga 40 poin pemulihan (Allen et al., 2021).
 2. **Active Break Terverifikasi (ABV):**
    $$\text{Skor Active Break} = \text{Jumlah Active Break Terverifikasi} \times 10$$
-   - Setiap sesi peregangan 2 menit yang divalidasi MediaPipe memberi $+10\text{ poin pemulihan}$ (Albulescu et al., 2022).
+   - Setiap sesi peregangan 2 menit terverifikasi MediaPipe menambah $+10\text{ poin}$ pada sub-skor $RS$ serta pengurangan berbatas di indeks utama (berkaitan dengan peningkatan *vigor* dan penurunan kelelahan — Albulescu et al., 2022).
 
 ---
 

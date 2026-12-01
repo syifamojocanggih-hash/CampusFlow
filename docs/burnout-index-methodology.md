@@ -6,43 +6,44 @@ Dokumen ini mendokumentasikan secara transparan rumus matematis aktual, sumber p
 
 ## 1. Sumber Konfigurasi Terpusat & Rumus Eksak di Kode
 
-Seluruh konstanta, bobot penalti, plafon (*cap*), kurva eskalasi ujian (`EXAM_ESCALATION_CURVE`), batas domain fisik, dan ambang zona Burnout Risk Index sekarang dipusatkan dalam **satu berkas** di [shared/contracts/index.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/contracts/index.ts#L207-L261). Eksekusi perhitungan backend berada di [backend/src/services/burnoutScoring.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts) (dengan sinkronisasi log harian di [burnoutSync.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutSync.ts#L80-L97), utilitas pratinjau client di [burnoutCalculator.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/frontend/src/utils/burnoutCalculator.ts), serta evaluasi komplementer 24-Hour Movement Triad & PSS di [clinicalScoring.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/clinicalScoring.ts)).
+Seluruh konstanta, bobot penalti, plafon (*cap*), kurva eskalasi ujian (`EXAM_ESCALATION_CURVE`), aturan *safety floor*, batas domain fisik, dan ambang zona Burnout Risk Index dipusatkan dalam **satu berkas** di [shared/contracts/index.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/contracts/index.ts#L204-L320). Implementasi perhitungan **tunggal** berada di [shared/burnout/burnoutEngine.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/burnout/burnoutEngine.ts), lalu diimpor langsung oleh backend ([burnoutScoring.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts)) maupun frontend ([burnoutCalculator.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/frontend/src/utils/burnoutCalculator.ts)) sehingga *drift* rumus antar-klien dan server mustahil terjadi (terbukti lewat tes paritas 300 profil acak + kasus ekstrem). Evaluasi komplementer *24-Hour Movement Triad* (sedentary & MVPA) serta PSS tetap diproses terpisah di [clinicalScoring.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/clinicalScoring.ts).
 
-### 1.1 Temuan Audit Arsitektur Rumus: Dua Lapisan Perhitungan
+### 1.1 Arsitektur Rumus Aktual: Dua Lapisan + Redaman Break + Safety Floor
 
-Dalam dokumentasi konseptual/PRD awal, indeks sering diringkas sebagai:
-
-$$\text{Burnout Index}_{\text{PRD}} = (\text{Academic Load Score} + \text{Screen Time Fatigue}) - \text{Recovery Score}$$
-
-Namun audit kode menunjukkan bahwa [calculateBurnoutRiskIndex](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts#L240-L304) menggunakan arsitektur **dua lapisan** agar skala tetap proporsional di rentang $0\text{–}100$:
+Dalam dokumentasi konseptual awal, indeks pernah diringkas terlalu sederhana sebagai $(\text{AL} + \text{ST}) - \text{RS}$. Seluruh dokumen (termasuk [README.md](file:///c:/Users/ASUS/Documents/code/CampusFlow/README.md#L67-L115) dan [PRD.md](file:///c:/Users/ASUS/Documents/code/CampusFlow/docs/universal/PRD.md#L32-L71)) kini diselaraskan dengan implementasi aktual di [calculateBurnoutRiskIndex](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/burnout/burnoutEngine.ts#L198-L290):
 
 1. **Lapisan Sub-Skor (Telemetry Sub-Scores):**
-   - **Academic Load Score ($AL$)** — [calculateAcademicLoadScore](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts#L147-L178):
+   - **Academic Load Score ($AL$)** — [calculateAcademicLoadScore](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/burnout/burnoutEngine.ts#L102-L133):
      $$AL = \sum_{i} \left(\text{SKS}_i \times w_i + P_{\text{ujian},i}\right)$$
      dengan $w_i = 1.0$ (teori) atau $w_i = 1.5$ (praktikum). Jika `isExamWeek = true` dan `examDate` valid tersedia, $P_{\text{ujian},i}$ mengikuti kurva `EXAM_ESCALATION_CURVE` (`H-0`: `+4.0`, `H-3..H-1`: `+3.0`, `H-7..H-4`: `+1.5`, `H-14..H-8`: `+0.5`, di luar rentang / sudah lewat: `0`). Jika `examDate` kosong/tidak valid, dipakai fallback `EXAM_PROXIMITY_PENALTY = 3.0`.
-   - **Screen Time Fatigue ($ST$)** — [calculateScreenTimeFatigue](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts#L189-L198):
+   - **Screen Time Fatigue ($ST$)** — [calculateScreenTimeFatigue](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/burnout/burnoutEngine.ts#L138-L148):
      $$ST = \max\left(0,\; H_{\text{screen}} - 8.0\right) \times 2.5$$
      dengan $H_{\text{screen}}$ disanitasi ke $[0, 24]$.
-   - **Recovery Score ($RS$)** — [calculateRecoveryScore](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts#L212-L228):
+   - **Recovery Score ($RS$)** — [calculateRecoveryScore](file:///c:/Users/ASUS/Documents/code/CampusFlow/shared/burnout/burnoutEngine.ts#L153-L169):
      $$RS = \min\left(40,\; \frac{H_{\text{sleep}}}{8.0} \times 40\right) + (N_{\text{break}} \times 10.0)$$
      dengan $H_{\text{sleep}}$ disanitasi ke $[0, 24]$ (bila `null`/`undefined`/`NaN`, fallback ke `DEFAULT_MISSING_SLEEP_HOURS = 7.0`; nilai eksplisit `0` tetap dihitung `0`).
 
-2. **Lapisan Kalibrasi Indeks Utama ($0\text{–}100$):**
+2. **Lapisan Kalibrasi Indeks ($0\text{–}100$) & Redaman Proporsional *Break Relief*:**
    - $\text{AcademicStrain} = \min(40,\; AL \times 3.0)$
    - $\text{ScreenStrain} = \min\left(35,\; \min(H_{\text{screen}}, 8.0) \times 2.0 + ST \times 1.5\right)$
    - $\text{SleepDeficitStrain} = \min\left(35,\; \max(0,\; 8.0 - H_{\text{sleep}}) \times 6.0\right)$
-   - $\text{BreakRelief} = \min(32,\; N_{\text{break}} \times 8.0)$
+   - $\text{RawBreakRelief} = \min(32,\; N_{\text{break}} \times 8.0)$
+   - **Redaman Proporsional Defisit Tidur:** agar *micro-break* 2 menit tidak menebus deprivasi tidur total secara artifisial:
+     $$\text{reliefFactor} = 1 - \frac{\text{SleepDeficitStrain}}{35.0} \times (1 - 0.25) \in [0.25,\; 1.0]$$
+     $$\text{EffectiveBreakRelief} = \text{RawBreakRelief} \times \text{reliefFactor}$$
    - $\text{OptimalSleepBonus} = 5.0 \;\text{jika}\; H_{\text{sleep}} \ge 7.5,\; \text{selainnya}\; 0$
    - **Raw & Clamping:**
-     $$\text{raw} = \text{AcademicStrain} + \text{ScreenStrain} + \text{SleepDeficitStrain} - \text{BreakRelief} - \text{OptimalSleepBonus}$$
-     $$\text{BurnoutIndex} = \text{round}_2\Big(\min\big(100,\; \max(0,\; \text{raw})\big)\Big)$$
-   - **Klasifikasi Zona:**
-     - **LOW (Hijau / Aman):** $\text{BurnoutIndex} < 40$
-     - **MODERATE (Kuning / Waspada):** $40 \le \text{BurnoutIndex} \le 75$
-     - **HIGH (Merah / Burnout):** $\text{BurnoutIndex} > 75$
+     $$\text{raw} = \text{AcademicStrain} + \text{ScreenStrain} + \text{SleepDeficitStrain} - \text{EffectiveBreakRelief} - \text{OptimalSleepBonus}$$
+     $$\text{BurnoutIndex}_{\text{raw}} = \text{round}_2\Big(\min\big(100,\; \max(0,\; \text{raw})\big)\Big)$$
+
+3. **Lapisan *Safety Floor* Non-Kompensatoris *(Aturan Desain Klinis)*:**
+   Semua ambang disimpan di `BURNOUT_CONSTANTS` (`CRITICAL_SLEEP_HOURS = 4.0`, `CRITICAL_EXAM_MAX_DAYS = 2`, `SAFETY_FLOOR_MODERATE_SCORE = 40.0`, `SAFETY_FLOOR_HIGH_SCORE = 76.0`). Jika skor mentah di bawah batas aman pada kondisi kritis berikut, zona & skor minimum otomatis dinaikkan dan dikembalikan via field `floorApplied: true` + `floorReason` (ditampilkan langsung pada kartu `TriadDashboard`):
+   - **Tidur $< 4.0$ jam (`3.9` jam memicu; `4.0` jam tidak):** zona minimal **`MODERATE` (Kuning, $\ge 40$)** apa pun jumlah *Active Break*.
+   - **Ujian kritis `H-0` s/d `H-2` (`0 <= daysUntil <= 2`):** zona minimal **`MODERATE` (Kuning, $\ge 40$)**. *Catatan kritik desain:* pemicu menggunakan jendela hari ujian aktual `H-0..H-2` secara langsung tanpa mensyaratkan beban SKS menyentuh `ACADEMIC_STRAIN_CAP = 40`, karena mahasiswa dengan 1 ujian penting hari-H (`AL = 6`) yang tidur 8 jam + 4 break seharusnya tetap tidak diklasifikasikan `"aman / LOW"` pada hari ujiannya.
+   - **Kombinasi tidur $< 4.0$ jam DAN ujian $\le \text{H-2}$:** zona minimal **`HIGH` (Merah, $\ge 76$)**.
 
 > [!IMPORTANT]
-> **Pemisahan Sedentary & MVPA:** Dalam implementasi kode saat ini, `totalSedentaryHours` dan `totalMvpaMinutes` **tidak** masuk sebagai suku numerik langsung ke dalam `calculateBurnoutRiskIndex()`. Keduanya dihitung di modul terpisah [evaluate24HourTriad](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/clinicalScoring.ts#L98-L128) (dan `calculateActivityMets` di [clinicalScoring.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/clinicalScoring.ts#L66-L72)) untuk mengklasifikasikan `triadPillarsMet` (`0–3`), `mvpaPerSedentaryRatio`, `sedentaryRiskStatus`, serta konteks mediator AI Coach.
+> **Pemisahan Sedentary & MVPA (Evaluasi Paralel):** Dalam implementasi kode, `totalSedentaryHours` dan `totalMvpaMinutes` **tidak** menjadi suku numerik di dalam `calculateBurnoutRiskIndex()`. Keduanya dievaluasi secara paralel pada modul **24-Hour Movement Triad** ([evaluate24HourTriad](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/clinicalScoring.ts#L98-L132)) untuk menghitung `triadPillarsMet` (`0–3`), `mvpaPerSedentaryRatio`, `sedentaryRiskStatus`, serta konteks intervensi AI Coach.
 
 ---
 
@@ -83,41 +84,39 @@ Namun audit kode menunjukkan bahwa [calculateBurnoutRiskIndex](file:///c:/Users/
 | **Durasi Tidur Dewasa Muda (`7–9 jam`, target `8 jam`)** | **Hirshkowitz, M. et al. (2015).** National Sleep Foundation's updated sleep duration recommendations: final report. *Sleep Health*, DOI: [`10.1016/j.sleh.2015.10.004`](https://doi.org/10.1016/j.sleh.2015.10.004) (dan metodologi: [`10.1016/j.sleh.2014.12.010`](https://doi.org/10.1016/j.sleh.2014.12.010)).<br>**Allen, H. K. et al. (2021).** Stress and Burnout Among Graduate Students: Moderation by Sleep Duration and Quality. *Int. J. Behav. Med.*, 28(1):21–28. DOI: [`10.1007/s12529-020-09867-8`](https://doi.org/10.1007/s12529-020-09867-8) *(catatan audit: komentar kode lama menulis akhiran `09942-3`)*. | Panel ahli NSF merekomendasikan **7–9 jam/hari** untuk dewasa muda (18–25 tahun). Allen et al. (2021) membuktikan durasi & kualitas tidur memoderasi (memperlemah) hubungan stres kelelahan akademik. | Memilih tepat `8.0` jam sebagai titik ideal, `7.5` jam sebagai ambang bonus, serta penalti linier `6.0` poin/jam hingga cap `35.0` = **asumsi desain, belum tervalidasi**. |
 | **Durasi Layar & Sedentari Mahasiswa** | **Ross, R. et al. (2020).** Canadian 24-hour movement guidelines for adults (18–64 & 65+). *Appl. Physiol. Nutr. Metab.*, 45(10 Suppl. 2):S57–S102. DOI: [`10.1139/apnm-2020-0467`](https://doi.org/10.1139/apnm-2020-0467).<br>**Castro, O. et al. (2020).** How Sedentary Are University Students? A Systematic Review and Meta-Analysis. *Prevention Science*, 21(3):332–343. DOI: [`10.1007/s11121-020-01093-8`](https://doi.org/10.1007/s11121-020-01093-8). | Ross et al. (2020) merekomendasikan batas total waktu **sedentari `<= 8 jam/hari`** serta batas *recreational screen time* `<= 3 jam/hari`. Castro et al. (2020) mendokumentasikan tingginya perilaku sedentari mahasiswa secara sistematis *(angka rata-rata jam spesifik per subkelompok di Castro et al., 2020 **perlu verifikasi** dari teks lengkap)*. | Memakai `8.0` jam untuk **total durasi layar harian** (bukan sedentari umum, dan di atas rekomendasi 3 jam rekreasi), koefisien `2.5` & `1.5`, serta cap `35.0` = **asumsi desain, belum tervalidasi**. Sitasi *Alshahrani et al. (2025)* & *Xu et al. (2025)* serta *Mu et al. (2024)* di komentar kode lama **perlu verifikasi** karena string DOI-nya tidak cocok langsung pada pencarian indeksasi. |
 | **WHO 24-Hour / Sedentary & MVPA (`clinicalScoring.ts`)** | **Bull, F. C. et al. (2020).** World Health Organization 2020 guidelines on physical activity and sedentary behaviour. *Br. J. Sports Med.*, 54(24):1451–1462. DOI: [`10.1136/bjsports-2020-102955`](https://doi.org/10.1136/bjsports-2020-102955).<br>**Barbosa, B. C. R. et al. (2024/2025).** Replacing sedentary behavior with physical activity reduces symptoms of anxiety and depression: a study with young adults. *BMC Public Health*, 25(1):2971. | WHO 2020 merekomendasikan `150–300` menit/minggu aktivitas intensitas sedang (~`21–43` menit/hari) atau `75–150` menit berat, **membatasi waktu sedentari**, serta penguatan otot `>= 2 hari/minggu`. Barbosa et al. mendukung model substitusi isotemporal pada mahasiswa/dewasa muda. | Target harian `30` menit MVPA sejalan batas bawah moderat WHO (~150 mnt / 5 hari); namun konstanta `MAX_SAFE_SEDENTARY_HOURS = 9.0`, `TARGET_MVPA_PER_SEDENTARY_HOUR = 25`, dan `SLEEP_MEDIATION_WEIGHT = 0.41` di `CLINICAL_CONSTANTS` masih **perlu verifikasi** sumber primernya. |
-| **Active Break (`+10 RS` / `-8 Index`)** | **Albulescu, P. et al. (2022).** "Give me a break!" A systematic review and meta-analysis on the efficacy of micro-breaks. *PLOS ONE*, DOI: [`10.1371/journal.pone.0272460`](https://doi.org/10.1371/journal.pone.0272460). | Meta-analisis 22 sampel ($N = 2{,}335$): *micro-breaks* (`< 10 menit`) signifikan meningkatkan *vigor* ($d = 0.36$) dan menurunkan kelelahan ($d = 0.35$); efek ukuran termasuk **kecil-sedang** (*small-to-moderate*), dan tugas kognitif berat memerlukan jeda lebih panjang. | Bobot `+10` di *Recovery Score* dan `-8` per sesi (hingga `-32` poin) pada *Burnout Index* terlalu besar secara proporsional jika dimaknai sebagai efek klinis; angka ini adalah **asumsi desain insentif gamifikasi/perilaku, belum tervalidasi**. |
+| **Active Break (`+10 RS` / `-8 Index` & redaman defisit tidur)** | **Albulescu, P. et al. (2022).** "Give me a break!" A systematic review and meta-analysis on the efficacy of micro-breaks. *PLOS ONE*, DOI: [`10.1371/journal.pone.0272460`](https://doi.org/10.1371/journal.pone.0272460). | Meta-analisis 22 sampel ($N = 2{,}335$): *micro-breaks* (`< 10 menit`) **berkaitan dengan peningkatan *vigor* ($d = 0.36$) dan penurunan kelelahan / *fatigue* ($d = 0.35$)** dengan ukuran efek kecil-sedang (bukan klaim langsung "menurunkan burnout"). | Bobot `+10` di *Recovery Score* dan `-8` per sesi (diredam hingga `25%` saat defisit tidur maksimal) adalah **asumsi desain insentif perilaku, belum tervalidasi klinis**. |
 | **Instrumen Validasi Stres & Burnout** | **Cohen, S., Kamarck, T., & Mermelstein, R. (1983) / Cohen, S., & Williamson, G. (1988).**<br>**Warttig, S. L. et al. (2013).** New, normative, English-sample data for the Short Form Perceived Stress Scale (PSS-4). *J. Health Psychol.*, 18(12):1617–1628. DOI: [`10.1177/1359105313508346`](https://doi.org/10.1177/1359105313508346).<br>**Schaufeli, W. B. et al. (2002).** Burnout and engagement in university students (MBI-SS). *J. Cross-Cult. Psychol.*, DOI: [`10.1177/0022022102033005003`](https://doi.org/10.1177/0022022102033005003). | PSS-4 mengukur persepsi stres subjektif jangka pendek dengan data normatif $n=1{,}568$ (Warttig et al., 2013). MBI-SS adalah instrumen standar internasional *academic burnout* tiga dimensi (*Exhaustion, Cynicism, Efficacy*). | Cutoff PSS-4 (`>= 8`, `>= 13`) dan ambang Burnout Index (`40`, `75`) merupakan **asumsi desain, belum tervalidasi** sebagai kriteria diagnostik. |
 
 ---
 
-## 4. Analisis Sensitivitas & Simulasi 600 Profil Mahasiswa Sintetis
+## 4. Analisis Sensitivitas Model & Simulasi 600 Profil Mahasiswa Sintetis
 
-Simulasi dijalankan secara deterministik (*seeded Mulberry32 PRNG*, `N = 600` profil) langsung terhadap fungsi [calculateBurnoutRiskIndex](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/src/services/burnoutScoring.ts#L240-L304) dengan variasi input: $1\text{–}5$ mata kuliah/hari ($1\text{–}4$ SKS, 30% praktikum, 35% punya jadwal ujian `H-0..H-14`), layar $1.0\text{–}16.0$ jam/hari, tidur $0.0\text{–}10.0$ jam/hari, dan *Active Break* $0\text{–}6$ sesi/hari.
+> [!NOTE]
+> **Status Metodologis:** Simulasi di bawah ini adalah **analisis sensitivitas model** (*seeded synthetic simulation* via [sim-burnout-sensitivity.ts](file:///c:/Users/ASUS/Documents/code/CampusFlow/backend/scripts/sim-burnout-sensitivity.ts), PRNG *Mulberry32*, `N = 600` profil), **bukan validasi empiris/klinis** terhadap mahasiswa nyata. Parameter sintetis: `1–5` mata kuliah/hari (`1–4` SKS, 30% praktikum, 35% ujian `H-0..H-14`), layar `1.0–16.0` jam/hari, tidur `0.0–10.0` jam/hari, dan *Active Break* `0–6` sesi/hari.
 
-### 4.1 Statistik Distribusi & Korelasi Dominansi Parameter ($N = 600$)
+### 4.1 Perbandingan Distribusi Sebelum vs. Sesudah *Safety Floor* & Redaman Break ($N = 600$)
 
-| Metrik Simulasi | Nilai Observasi | Interpretasi |
-| :--- | :--- | :--- |
-| Distribusi Zona | `LOW`: `272` (`45.3%`), `MODERATE`: `260` (`43.3%`), `HIGH`: `68` (`11.3%`) | Sebaran skor berkumpul di zona LOW–MODERATE; rata-rata `43.88`, SD `25.09`. |
-| Rentang *Raw Score* (sebelum clamp) | `-25.02` s/d `110.0` | Tanpa clamping, rumus dapat turun di bawah `0` maupun menembus `100`. |
-| Kasus Ter-clamp di `0` (`raw < 0`) | `33 / 600` (`5.5%`) | Terjadi saat beban ringan + tidur optimal (`-5`) + `2–4` Active Break (`-16..-32`). |
-| Kasus Ter-clamp di `100` (`raw > 100`) | `11 / 600` (`1.83%`) | Maksimum teoritis $\text{cap } 40 + 35 + 35 = 110.0$ ketika seluruh strain mencapai plafon tanpa pemulihan. |
-
-**Dominansi Parameter berdasarkan Korelasi Pearson ($r$) terhadap `burnoutIndex`, Standar Deviasi Komponen, dan Ayunan *One-at-a-Time* (OAT) dari Baseline (`AL=6, Screen=8j, Sleep=7j, Break=1 -> Base=32`):**
-
-| Peringkat Dominansi | Parameter | Korelasi $r$ ke `burnoutIndex` | SD Kontribusi Komponen | Ayunan OAT Penuh (Min–Max) | Alasan Matematis |
-| :---: | :--- | :---: | :---: | :---: | :--- |
-| **1 (Paling Dominan)** | `sleepHours` | **`-0.602`** | **`13.55` poin** | **`40.0` poin** (`0j` vs `9j`) | Berpengaruh dua sisi: defisit menambah hingga `+35` (`6.0/jam`) **dan** `>=7.5j` memberi bonus `-5`. |
-| **2** | `verifiedBreakCount` | **`-0.492`** | `11.98` poin | `32.0` poin (`0` vs `>=4` sesi) | Pengurangan linier tajam `-8.0` poin/sesi hingga 4 sesi (`-32`). |
-| **3** | `totalScreenTimeHours` | **`+0.478`** | `11.59` poin | `31.0` poin (`2j` vs `14j`) | Penalti ganda di atas 8 jam (`2.0/jam` di `<=8j`, lalu efektif `3.75/jam` via `ST * 1.5`) hingga cap `35`. |
-| **4** | `academicLoadScore` | **`+0.407`** | `11.79` poin | `40.0` poin (`0 SKS` vs beban `H-0` berat) | Cap `40` jenuh cukup cepat pada $AL \ge 13.33$ (mis. 8 SKS praktikum + ujian). |
-
-### 4.2 Skenario Aneh & Temuan Anomali Kritis
-
-| Skenario Uji | Input | Output Aktual (`burnoutIndex`, `status`) | Diagnosis Kelemahan / Anomali |
+| Metrik Simulasi (`N = 600`) | Model Lama *(Pra-Safety Floor)* | Model Baru *(Redaman Break + Safety Floor)* | Perubahan / Dampak |
 | :--- | :--- | :--- | :--- |
-| **Skor mentah negatif** | `2 SKS teori`, layar `2.0j`, tidur `8.5j`, `4 break` | `raw = -27.0` $\rightarrow$ **`0` (`LOW`)** | Tanpa `clamp(0, 100)`, skor negatif tidak bermakna secara klinis. Sudah ditangani dengan clamping ketat. |
-| **Skor mentah $> 100$** | `8 SKS praktikum` + `2 ujian H-0` ($AL=20$), layar `15.0j`, tidur `0.0j`, `0 break` | `raw = 110.0` $\rightarrow$ **`100` (`HIGH`)** | Plafon gabungan $(40+35+35=110)$ melebihi 100. Sudah ditangani dengan clamping ketat ke `100`. |
-| **Tidur 0 jam tetap zona Hijau (`LOW`)** | `3 SKS teori` ($AL=3$), layar `6.0j`, **tidur `0.0j`**, `4 break` | `academicStrain=9 + screenStrain=12 + sleepDeficit=35 - breakRelief=32` = **`24` (`LOW`)** | **Anomali klinis penting:** (1) `SLEEP_DEFICIT_CAP = 35` jenuh pada $H_{\text{sleep}} \le 2.17$ jam, sehingga `0 jam` tidur mendapat penalti **identik** dengan `2.16 jam` tidur; (2) `-32` poin dari 4 kali Active Break 2 menit secara artifisial menutupi deprivasi tidur total (*total sleep deprivation*). |
-| **Beban ujian H-0 tertutup Recovery** | `3 SKS teori (H-0)` + `3 SKS praktikum (H-0)` ($AL=15.5$), layar `6.0j`, tidur `8.0j`, `4 break` | `academicStrain=40 + screenStrain=12 - breakRelief=32 - sleepBonus=5` = **`15` (`LOW`)** | **Efek kompensasi berlebihan:** pada hari puncak ujian (`H-0`), bobot break (`-32`) + bonus tidur (`-5`) hampir menghapus seluruh plafon beban akademik (`40`), sehingga indeks turun drastis ke zona hijau meski mahasiswa berada pada hari paling kritis ujian. |
+| **Distribusi Zona `LOW` (Hijau)** | `268` (`44.67%`) | `171` (`28.50%`) | Turun `-97` profil (seluruh kasus berisiko tinggi berpindah dari "aman") |
+| **Distribusi Zona `MODERATE` (Kuning)** | `263` (`43.83%`) | `286` (`47.67%`) | Naik `+23` profil |
+| **Distribusi Zona `HIGH` (Merah)** | `69` (`11.50%`) | `143` (`23.83%`) | Naik `+74` profil |
+| **Rata-rata Skor ± SD** | `43.85 ± 25.11` | `52.03 ± 26.76` | Pergeseran konservatif `+8.18` poin ke arah kehati-hatian |
+| **Profil Tidur `< 4` Jam di Zona `LOW`** | **`40` kasus (Anomali)** | **`0` (`NOL`)** | **100% tertutup** oleh redaman & floor `>= 40` |
+| **Profil Ujian `H-0` di Zona `LOW`** | **`21` kasus (Anomali)** | **`0` (`NOL`)** | **100% tertutup** oleh floor ujian `H-0..H-2` |
+| **Tidur `< 4` Jam + Ujian `<= H-2` tidak `HIGH`** | **`27` kasus (Anomali)** | **`0` (`NOL`)** | **100% dinaikkan** ke zona minimal `HIGH (>= 76)` |
+| **Profil Terpicu *Safety Floor* (`floorApplied`)** | — | `56 / 600` (`9.33%`) | Alasan eksplisit ditampilkan lewat `floorReason` |
+
+### 4.2 Skenario Aneh & Penyelesaian Anomali
+
+| Skenario Uji | Input | Sebelum Perbaikan | Sesudah Perbaikan (`burnoutEngine.ts`) |
+| :--- | :--- | :--- | :--- |
+| **Skor mentah negatif** | `2 SKS teori`, layar `2.0j`, tidur `8.5j`, `4 break` | `0` (`LOW`) | **`0` (`LOW`)**, `floorApplied: false` |
+| **Skor mentah $> 100$** | `8 SKS praktikum + 2 H-0`, layar `15.0j`, tidur `0.0j`, `0 break` | `100` (`HIGH`) | **`100` (`HIGH`)** |
+| **Tidur `0 jam` + `4 break`** | `3 SKS teori`, layar `6.0j`, tidur `0.0j`, `4 break` | `24` (`LOW`) *(Anomali)* | **`48` (`MODERATE`)** — `breakRelief` diredam ke `25%` (`-8`) |
+| **Tidur `3.9 jam` super-ringan + `4 break`** | `1 SKS teori`, layar `1.0j`, tidur `3.9j`, `4 break` | `< 40` (`LOW`) *(Anomali)* | **`40` (`MODERATE`)**, `floorApplied: true` (*"Zona dinaikkan karena tidur < 4 jam"*) |
+| **Ujian `H-0` + tidur `8j` + `4 break`** | `3 SKS teori + 3 SKS praktikum (H-0)`, layar `6.0j`, tidur `8.0j`, `4 break` | `15` (`LOW`) *(Anomali)* | **`40` (`MODERATE`)**, `floorApplied: true` (*"Zona dinaikkan karena ujian mendekat (H-0 s/d H-2)"*) |
+| **Kombinasi tidur `3.9j` + ujian `H-2` + `4 break`** | `2 SKS teori (H-2)`, layar `2.0j`, tidur `3.9j`, `4 break` | `< 76` (`LOW/MODERATE`) | **`76` (`HIGH`)**, `floorApplied: true` (*"Zona dinaikkan ke Risiko Tinggi karena tidur < 4 jam dan ujian <= H-2"*) |
 
 ---
 
@@ -142,7 +141,7 @@ Perubahan berikut telah diterapkan dan diverifikasi dengan unit test di [burnout
 ### 6.1 Keterbatasan Saat Ini
 
 1. **Belum Terkalibrasi Secara Empiris pada Populasi Mahasiswa Target:** seluruh pengali kalibrasi (`3.0`, `6.0`, `-8.0`) dan ambang zona (`40` / `75`) merupakan **asumsi desain heuristik** untuk skala 0–100, belum diturunkan dari koefisien regresi atau analisis kurva ROC pada data lapangan mahasiswa Indonesia.
-2. **Kompensasi Aditif Linear & Plafon Tidur:** secara aditif, 4 kali *Active Break* (`-32` poin) dapat mengimbangi deprivasi tidur ekstrem (`0–2 jam` tidur yang jenuh di `+35`), padahal secara fisiologis mikro-break tidak dapat menggantikan restorasi tidur malam. Untuk versi berikutnya disarankan menambahkan *non-compensatory floor/guard* (mis. tidur `< 4 jam` otomatis mencegah status `LOW`).
+2. **Solusi Terimplementasi — Redaman Break Relief & Safety Floor Non-Kompensatoris:** `breakRelief` diredam hingga `25%` saat defisit tidur berada pada cap maksimum, dan *safety floor* memastikan tidur `< 4 jam` atau ujian `H-0..H-2` tidak pernah masuk zona `LOW` (atau naik ke `HIGH` bila bersamaan), disertai transparansi alasan (`floorReason`) di UI `TriadDashboard`. *(Catatan desain: batas `40`/`75` dan pengali kalibrasi tetap perlu kalibrasi statistik pada kohort nyata di §6.2).*
 3. **Pemisahan Sedentary & MVPA dari Skor Numerik Indeks:** beban duduk statis (`totalSedentaryHours`) dan volume MVPA belum terintegrasi langsung ke `burnoutIndex` melainkan dievaluasi secara paralel melalui `triadPillarsMet` dan mediator AI Coach.
 4. **Keterbatasan Pengukuran Harian & *Self-Report*:** durasi tidur, layar (*fallback manual*), serta skor PSS-4 rentan terhadap *recall bias* dan variasi musiman (minggu kuliah biasa vs. UTS/UAS).
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardCheck, Moon, Check, Smartphone, Activity, Sparkles } from "lucide-react";
+import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import {
@@ -47,15 +48,16 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
       await autoSleepTracker.overrideSleepHours(finalSleep);
     }
 
+    const todayKey = getLocalDateKey();
     await api.submitDailyWellbeing({
-      logDate: new Date().toISOString().slice(0, 10),
+      logDate: todayKey,
       sleepHours: finalSleep,
       sleepQualityScore: autoSleep.sleepQualityScore || 4,
       nonAcademicScreenHours: finalScreen,
       pss4Answers: pss4AnswersPayload,
     });
     try {
-      localStorage.setItem("campusflow_last_checkin_date", new Date().toISOString().slice(0, 10));
+      localStorage.setItem("campusflow_last_checkin_date", todayKey);
       window.dispatchEvent(new CustomEvent("campusflow:wellbeing-submitted"));
     } catch {}
     setSubmitted(true);

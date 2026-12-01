@@ -5,7 +5,8 @@ import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { scheduleUploadLimiter } from "../middleware/rateLimit.ts";
 import { uploadKrs, uploadSchedulePdf } from "../middleware/upload.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { toCalendarDateOnly } from "../../../shared/date/localDate.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 import { recordKrsParseMetric } from "../services/metrics.ts";
 import {
@@ -25,6 +26,20 @@ import { validateUploadedFileMagicBytes } from "../services/fileValidation.ts";
 export const scheduleRouter = Router();
 
 scheduleRouter.use(requireAuth);
+
+async function runTransactionWithDeadlockRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      if (err?.code === "P2034" && attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
 
 const examDateSchema = z
   .string()
@@ -124,28 +139,30 @@ scheduleRouter.post(
       const userId = req.user!.sub;
       const parsed = confirmScheduleSchema.parse(req.body);
 
-      // Simpan ke database via Prisma transaction
-      await prisma.$transaction(async (tx) => {
-        if (parsed.replaceExisting) {
-          await tx.academicSchedule.deleteMany({
-            where: { userId },
-          });
-        }
+      // Simpan ke database via Prisma transaction (retry aman jika terjadi MySQL P2034 deadlock)
+      await runTransactionWithDeadlockRetry(() =>
+        prisma.$transaction(async (tx) => {
+          if (parsed.replaceExisting) {
+            await tx.academicSchedule.deleteMany({
+              where: { userId },
+            });
+          }
 
-        await tx.academicSchedule.createMany({
-          data: parsed.schedules.map((s) => ({
-            userId,
-            dayOfWeek: DAY_TO_NUMBER[s.day_of_week] || 1,
-            subjectName: s.subject_name,
-            creditHours: s.credit_hours,
-            isPracticum: s.class_type === "praktikum",
-            classType: s.class_type,
-            startTime: s.start_time,
-            endTime: s.end_time,
-            isExamWeek: s.is_exam_week,
-          })),
-        });
-      });
+          await tx.academicSchedule.createMany({
+            data: parsed.schedules.map((s) => ({
+              userId,
+              dayOfWeek: DAY_TO_NUMBER[s.day_of_week] || 1,
+              subjectName: s.subject_name,
+              creditHours: s.credit_hours,
+              isPracticum: s.class_type === "praktikum",
+              classType: s.class_type,
+              startTime: s.start_time,
+              endTime: s.end_time,
+              isExamWeek: s.is_exam_week,
+            })),
+          });
+        })
+      );
 
       // Hitung ulang Academic Load dan fusi Burnout Index hari ini secara konsisten (UTC date-only)
       const updatedBurnout = await recalculateTodayBurnoutLog(userId);
@@ -240,7 +257,7 @@ scheduleRouter.post("/", async (req: AuthenticatedRequest, res: Response, next: 
         isPracticum: parsed.isPracticum,
         classType: parsed.isPracticum ? "praktikum" : "teori",
         isExamWeek: parsed.isExamWeek || Boolean(parsed.examDate),
-        examDate: parsed.examDate ? toUtcDateOnly(parsed.examDate) : null,
+        examDate: parsed.examDate ? toCalendarDateOnly(parsed.examDate) : null,
       },
     });
     try {
@@ -272,7 +289,7 @@ scheduleRouter.post("/bulk", async (req: AuthenticatedRequest, res: Response, ne
         isPracticum: s.isPracticum,
         classType: s.isPracticum ? "praktikum" : "teori",
         isExamWeek: s.isExamWeek || Boolean(s.examDate),
-        examDate: s.examDate ? toUtcDateOnly(s.examDate) : null,
+        examDate: s.examDate ? toCalendarDateOnly(s.examDate) : null,
       })),
     });
     try {
@@ -372,23 +389,25 @@ async function handleKrsProcessing(
     let savedCount = 0;
     let updatedBurnout = null;
     if (shouldSave) {
-      await prisma.$transaction(async (tx) => {
-        if (replaceExisting) {
-          await tx.academicSchedule.deleteMany({ where: { userId } });
-        }
-        const created = await tx.academicSchedule.createMany({
-          data: result.items.map((item) => ({
-            userId,
-            dayOfWeek: item.dayOfWeek,
-            subjectName: item.subjectName,
-            creditHours: item.creditHours,
-            isPracticum: item.isPracticum,
-            classType: item.isPracticum ? "praktikum" : "teori",
-            isExamWeek: item.isExamWeek,
-          })),
-        });
-        savedCount = created.count;
-      });
+      await runTransactionWithDeadlockRetry(() =>
+        prisma.$transaction(async (tx) => {
+          if (replaceExisting) {
+            await tx.academicSchedule.deleteMany({ where: { userId } });
+          }
+          const created = await tx.academicSchedule.createMany({
+            data: result.items.map((item) => ({
+              userId,
+              dayOfWeek: item.dayOfWeek,
+              subjectName: item.subjectName,
+              creditHours: item.creditHours,
+              isPracticum: item.isPracticum,
+              classType: item.isPracticum ? "praktikum" : "teori",
+              isExamWeek: item.isExamWeek,
+            })),
+          });
+          savedCount = created.count;
+        })
+      );
       try {
         updatedBurnout = await recalculateTodayBurnoutLog(userId);
       } catch {
@@ -508,7 +527,7 @@ scheduleRouter.patch("/:id", async (req: AuthenticatedRequest, res: Response, ne
         ...(parsed.isExamWeek !== undefined ? { isExamWeek: parsed.isExamWeek } : {}),
         ...(parsed.examDate !== undefined
           ? {
-              examDate: parsed.examDate ? toUtcDateOnly(parsed.examDate) : null,
+              examDate: parsed.examDate ? toCalendarDateOnly(parsed.examDate) : null,
               ...(parsed.examDate && parsed.isExamWeek === undefined ? { isExamWeek: true } : {}),
             }
           : {}),

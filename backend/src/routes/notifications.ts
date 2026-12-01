@@ -2,12 +2,17 @@ import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import type webpush from "web-push";
 import { z } from "zod";
+import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
-import { toUtcDateOnly } from "../services/burnoutSync.ts";
 import { sendInterventionPush } from "../services/pushNotifier.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const notificationsRouter = Router();
 
@@ -27,8 +32,10 @@ const subscriptionSchema = z.object({
  */
 notificationsRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
-  const todayUtc = toUtcDateOnly(new Date());
-  const dayOfWeek = todayUtc.getUTCDay() === 0 ? 7 : todayUtc.getUTCDay();
+  const tz = await getUserTimeZone(userId);
+  const todayKey = getLocalDateKey(new Date(), tz);
+  const todayUtc = toCalendarDateOnly(todayKey, tz);
+  const dayOfWeek = getLocalDayOfWeek(todayKey, tz);
 
   const existingTodayCount = await prisma.userNotification.count({
     where: { userId, logDate: todayUtc },

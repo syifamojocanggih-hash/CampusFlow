@@ -72,13 +72,13 @@ export interface ApiSuccessEnvelope<T> {
 export interface ApiErrorEnvelope {
   error: {
     code:
-      | "VALIDATION_ERROR"
-      | "UNAUTHORIZED"
-      | "NOT_FOUND"
-      | "RATE_LIMITED"
-      | "AI_QUEUE_FULL"
-      | "AI_COACH_FALLBACK"
-      | "INTERNAL_ERROR";
+    | "VALIDATION_ERROR"
+    | "UNAUTHORIZED"
+    | "NOT_FOUND"
+    | "RATE_LIMITED"
+    | "AI_QUEUE_FULL"
+    | "AI_COACH_FALLBACK"
+    | "INTERNAL_ERROR";
     message: string;
     details?: Record<string, unknown>;
   };
@@ -90,6 +90,7 @@ export interface UserProfileDTO {
   nim: string;
   email: string;
   department: string;
+  timezone?: string;
   weeklyMetsTarget: number;
   currentStreakDays: number;
   xpPoints: number;
@@ -227,8 +228,15 @@ export const BURNOUT_CONSTANTS = {
   SLEEP_DEFICIT_CAP: 35.0,
   BREAK_RELIEF_PER_SESSION: 8.0,
   BREAK_RELIEF_CAP: 32.0,
+  BREAK_RELIEF_MIN_FACTOR_AT_MAX_DEFICIT: 0.25,
   OPTIMAL_SLEEP_BONUS_THRESHOLD: 7.5,
   OPTIMAL_SLEEP_BONUS_POINTS: 5.0,
+
+  // Aturan Safety Floor non-kompensatoris (cegah status "aman" pada kondisi kritis)
+  CRITICAL_SLEEP_HOURS: 4.0,
+  CRITICAL_EXAM_MAX_DAYS: 2,
+  SAFETY_FLOOR_MODERATE_SCORE: 40.0,
+  SAFETY_FLOOR_HIGH_SCORE: 76.0,
 
   // Penanganan edge case & batas domain
   DEFAULT_MISSING_SLEEP_HOURS: 7.0,
@@ -291,6 +299,8 @@ export interface DailyFussionLogDTO {
   verifiedBreakCount: number;
   burnoutIndex: number;
   status: BurnoutRiskStatus;
+  floorApplied?: boolean;
+  floorReason?: string | null;
 }
 
 export interface ActiveBreakSessionDTO {
@@ -308,6 +318,8 @@ export interface BurnoutCalculationResult {
   recoveryScore: number;
   burnoutIndex: number;
   status: BurnoutRiskStatus;
+  floorApplied: boolean;
+  floorReason: string | null;
 }
 
 export type SleepDetectionSource =

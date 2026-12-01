@@ -66,23 +66,24 @@ CampusFlow mengadopsi **Pivot Desain Strategis (PRD Versi 4.0)** dengan tiga pil
 
 ## 2. Arsitektur Fusi Parameter: Algoritma Burnout Index
 
-CampusFlow menghitung metrik kesimpulan harian tunggal **Burnout Risk Index (0–100)** yang mengadopsi struktur konseptual *Effort-Recovery Model* (Meijman & Mulder, 1998; Sonnentag et al., 2021):
+CampusFlow menghitung metrik kesimpulan harian tunggal **Burnout Risk Index (0–100)** secara terpadu pada [shared/burnout/burnoutEngine.ts](shared/burnout/burnoutEngine.ts) dengan struktur **Effort-Recovery Model** dua lapisan (beban akademik + layar terkalibrasi, dikurangi pemulihan dengan redaman proporsional defisit tidur & *safety floor* non-kompensatoris; sedentary & MVPA dievaluasi secara paralel di **24-Hour Movement Triad**):
 
-$$\text{Burnout Risk Index} = \text{clamp}_{[0,\,100]}\!\Big((\text{Academic Load Score} + \text{Screen Time Fatigue}) - \text{Recovery Score}\Big)$$
+$$\text{raw} = \text{AcademicStrain} + \text{ScreenStrain} + \text{SleepDeficitStrain} - \text{EffectiveBreakRelief} - \text{OptimalSleepBonus}$$
 
 ```
-   [ FAKTOR BEBAN / PENINGKAT STRES ]                 [ FAKTOR PEMULIHAN / PENURUN STRES ]
-   • Academic Load (Bobot SKS + Kurva Ujian H-14..0) • Durasi Tidur ((Jam / 8) * 40)
-   • Screen Time Fatigue (max(0, Layar - 8) * 2.5)   • Active Break Terverifikasi (Jumlah * 10)
-                                 ╲                  ╱
-                                  ▼                ▼
-                           ┌────────────────────────────────┐
-                           │   BURNOUT RISK INDEX (0–100)   │
-                           ├────────────────────────────────┤
-                           │  Hijau (< 40)   : Aman/Optimal │
-                           │  Kuning (40–75) : Waspada      │
-                           │  Merah (> 75)   : Risiko Tinggi│
-                           └────────────────────────────────┘
+   [ FAKTOR BEBAN (CAP TERKALIBRASI) ]                 [ FAKTOR PEMULIHAN & PENJAGA KLINIS ]
+   • AcademicStrain = min(40, AL * 3.0)              • Defisit Tidur = min(35, max(0, 8 - Tidur) * 6.0)
+   • ScreenStrain   = min(35, min(H,8)*2 + ST*1.5)   • BreakRelief Diredam Proporsional (0.25x..1.0x)
+                                                      • Safety Floor: Tidur < 4j / Ujian H-0..H-2 >= Kuning
+                                  ╲                  ╱  (Kombinasi keduanya -> minimal Merah)
+                                   ▼                ▼
+                            ┌────────────────────────────────┐
+                            │   BURNOUT RISK INDEX (0–100)   │
+                            ├────────────────────────────────┤
+                            │  Hijau (< 40)   : Aman/Optimal │
+                            │  Kuning (40–75) : Waspada      │
+                            │  Merah (> 75)   : Risiko Tinggi│
+                            └────────────────────────────────┘
 ```
 
 ### 2.1. Formulasi Matematika Parameter
@@ -216,11 +217,14 @@ Skema Prisma ([`backend/prisma/schema.prisma`](backend/prisma/schema.prisma)) se
    - Di `backend/.env`: pastikan `DATABASE_URL`, `JWT_SECRET`, `OLLAMA_MODEL="campusflow-coach"`, opsional `GEMINI_API_KEY` (untuk parsing PDF KRS multimodal via Gemini), serta `CORS_ORIGIN` mencakup `http://localhost:5174`.
    - Di `frontend/.env`: set `VITE_USE_MOCK="false"` untuk terhubung live ke backend (`VITE_API_BASE_URL="http://localhost:4000/api/v1"`), atau `"true"` untuk mode preview offline.
 
-3. **Sinkronisasi Database, Generate Prisma, & Seed Data Demo:**
+3. **Jalankan Migrasi Resmi Database, Generate Prisma, & Seed Data Demo:**
    ```bash
-   npx --prefix backend prisma db push --schema=backend/prisma/schema.prisma
+   npx --prefix backend prisma migrate deploy
    npm --prefix backend run prisma:seed
    ```
+   > **Catatan Arsitektur Single-Instance (Cache & Queue):** `userReadCache`, `krsParseCache`, `aiInferenceQueue`, dan rate limiter berjalan *in-memory* **per proses Node.js** (latensi < 0,1 ms tanpa Redis, aman untuk 1 instance MVP; dapat dimatikan lewat `CACHE_ENABLED=false` dan wajib dipindah ke Redis bila men-scale ke banyak replika).
+
+   > **Catatan Hasil Load Test (`backend/scripts/loadtest.ts`):** seluruh benchmark `autocannon` (`p95` latensi & throughput RPS) diukur menggunakan **mock Hugging Face ZeroGPU & mock Google Gemini**, sedangkan lonjakan throughput endpoint baca (`/dashboard/triad`, `/burnout/history`) dan `/schedule/upload` berasal dari **cache hit** *in-memory*, bukan throughput inferensi GPU/API eksternal dingin secara langsung.
    *Akun demo otomatis tersedia:* `demo@campusflow.id` / `campusflow2027` (dilengkapi 14 hari data Wellbeing, 14 hari Burnout & Active Break, 6 jadwal kuliah, dan riwayat AI Coach).
 
 4. **Jalankan Backend & Frontend:**
@@ -346,7 +350,7 @@ Lapis ini menjustifikasi komponen variabel dan arah kurva dalam formula Burnout 
 
 #### D. Active Break / Micro-break Terverifikasi
 * **Albulescu et al. (2022)**, *PLOS ONE*, [DOI: 10.1371/journal.pone.0272460](https://doi.org/10.1371/journal.pone.0272460)  
-  *Justifikasi Penggunaan:* Meta-analisis 22 sampel studi independen ($N = 2.335$) menunjukkan jeda mikro fisik memberikan efek acak signifikan namun **KECIL** pada *vigor* ($d = 0.36$) dan *fatigue* ($d = 0.35$); efek pada performa kerja tidak signifikan.
+  *Justifikasi Penggunaan:* Meta-analisis 22 sampel studi independen ($N = 2.335$) menunjukkan jeda mikro fisik berkaitan dengan peningkatan *vigor* ($d = 0.36$) dan penurunan kelelahan / *fatigue* ($d = 0.35$) dengan ukuran efek **KECIL**; efek pada performa kerja tidak signifikan. (Tidak diklaim sebagai penurunan langsung skor burnout klinis.)
 
 > [!IMPORTANT]
 > **Klarifikasi Bobot Active Break:** Bobot $+10\text{ poin}$ per *Active Break Verified* di sistem ini adalah **insentif perilaku produk** (gamifikasi kebiasaan sehat), bukan klaim efek klinis besar.

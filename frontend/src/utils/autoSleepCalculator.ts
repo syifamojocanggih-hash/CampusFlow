@@ -3,19 +3,19 @@ import type {
   SleepClinicalStatus,
   SleepDetectionSource,
 } from "../../../shared/contracts/index.ts";
+import {
+  formatLocalTimeHHMM,
+  getLocalDateKey,
+  shiftDateKey,
+  zonedWallTimeToUtcMs,
+} from "../../../shared/date/localDate.ts";
 
 export function getLocalTodayDateString(d: Date = new Date()): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  return getLocalDateKey(d);
 }
 
 export function formatTimeHHMM(timestampMs: number): string {
-  const d = new Date(timestampMs);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return formatLocalTimeHHMM(timestampMs);
 }
 
 export function parseHHMMToTimestamps(
@@ -23,25 +23,19 @@ export function parseHHMMToTimestamps(
   wakeTime: string,
   referenceDateStr?: string
 ): { lastActiveTimestamp: number; firstWakeTimestamp: number } {
-  const dateStr = referenceDateStr || getLocalTodayDateString();
-  const baseDate = new Date(`${dateStr}T00:00:00`);
+  const dateKey = referenceDateStr ? getLocalDateKey(referenceDateStr) : getLocalDateKey();
 
   const [bedH = 23, bedM = 15] = bedTime.split(":").map((n) => Number(n) || 0);
   const [wakeH = 6, wakeM = 45] = wakeTime.split(":").map((n) => Number(n) || 0);
 
-  const wakeDate = new Date(baseDate);
-  wakeDate.setHours(wakeH, wakeM, 0, 0);
-
-  const bedDate = new Date(baseDate);
-  bedDate.setHours(bedH, bedM, 0, 0);
-
-  if (bedDate.getTime() >= wakeDate.getTime()) {
-    bedDate.setDate(bedDate.getDate() - 1);
-  }
+  const wakeTs = zonedWallTimeToUtcMs(dateKey, wakeH, wakeM, 0);
+  const crossesMidnight = bedH > wakeH || (bedH === wakeH && bedM >= wakeM);
+  const bedDateKey = crossesMidnight ? shiftDateKey(dateKey, -1) : dateKey;
+  const bedTs = zonedWallTimeToUtcMs(bedDateKey, bedH, bedM, 0);
 
   return {
-    lastActiveTimestamp: bedDate.getTime(),
-    firstWakeTimestamp: wakeDate.getTime(),
+    lastActiveTimestamp: bedTs,
+    firstWakeTimestamp: wakeTs,
   };
 }
 
@@ -165,8 +159,7 @@ export function computeAutoSleepFromWindow(params: {
     lastActiveTimestamp = parsed.lastActiveTimestamp;
     firstWakeTimestamp = parsed.firstWakeTimestamp;
   } else if (typeof params.sleepHours === "number" && params.sleepHours > 0) {
-    const wakeAnchor = new Date(`${logDate}T06:45:00`);
-    firstWakeTimestamp = wakeAnchor.getTime();
+    firstWakeTimestamp = zonedWallTimeToUtcMs(logDate, 6, 45, 0);
     const totalGapMs = (params.sleepHours + sleepLatencyMins / 60) * 3_600_000;
     lastActiveTimestamp = firstWakeTimestamp - totalGapMs;
   } else {

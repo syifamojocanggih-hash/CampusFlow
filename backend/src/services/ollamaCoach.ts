@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { DominantMediator } from "../../../shared/contracts/index.ts";
+import { getLocalDayOfWeek } from "../../../shared/date/localDate.ts";
 export type { DominantMediator };
 import { env } from "../config/env.ts";
 import {
@@ -686,6 +687,14 @@ function buildActiveDirectives(
   return directives;
 }
 
+function classifyCoachFallbackReason(err: unknown): "CIRCUIT_OPEN" | "HF_429" | "TIMEOUT" | "UPSTREAM_UNAVAILABLE" {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (/circuit breaker open/i.test(msg)) return "CIRCUIT_OPEN";
+  if (/\b429\b/i.test(msg)) return "HF_429";
+  if (/timeout|aborted|timed out/i.test(msg)) return "TIMEOUT";
+  return "UPSTREAM_UNAVAILABLE";
+}
+
 /** Menghasilkan insight klinis dari server Ollama lokal (`/api/chat` JSON Schema) dengan fallback aman. */
 export async function generateClinicalWellbeingInsight(
   userTelemetry7Days: Telemetry7DaysInput,
@@ -695,6 +704,7 @@ export async function generateClinicalWellbeingInsight(
   source: "OLLAMA_LOCAL" | "CLINICAL_FALLBACK" | "CRISIS_SAFETY_BYPASS";
   model: string;
   escalationFlag: boolean;
+  fallbackReason?: "CIRCUIT_OPEN" | "HF_429" | "TIMEOUT" | "UPSTREAM_UNAVAILABLE";
 }> {
   const fetchFn =
     typeof fetchOrOptions === "function" ? fetchOrOptions : (fetchOrOptions.fetchFn ?? fetch);
@@ -814,6 +824,7 @@ export async function generateClinicalWellbeingInsight(
       source: "CLINICAL_FALLBACK",
       model: targetModel,
       escalationFlag: evaluation.escalationFlag,
+      fallbackReason: classifyCoachFallbackReason(err),
     };
   }
 }
@@ -915,7 +926,7 @@ export function buildAcademicConversationalFallback(
 ): string {
   const schedules = input.schedules ?? [];
   const totalSks = schedules.reduce((s, c) => s + (Number(c.creditHours) || 0), 0);
-  const nowDay = new Date().getDay() === 0 ? 7 : new Date().getDay();
+  const nowDay = getLocalDayOfWeek(new Date(), env.APP_TIMEZONE);
   const todayClasses = schedules.filter((s) => s.dayOfWeek === nowDay);
   const hasExam = schedules.some((s) => s.isExamWeek);
   const lower = input.userNotes.toLowerCase();
@@ -951,11 +962,16 @@ export function buildAcademicConversationalFallback(
 export async function generateFreeformAcademicCoachReply(
   input: ConversationalAcademicInput,
   fetchFn: typeof fetch = fetch
-): Promise<{ text: string; source: "OLLAMA_CONVERSATIONAL" | "ACADEMIC_FALLBACK"; model: string }> {
+): Promise<{
+  text: string;
+  source: "OLLAMA_CONVERSATIONAL" | "ACADEMIC_FALLBACK";
+  model: string;
+  fallbackReason?: "CIRCUIT_OPEN" | "HF_429" | "TIMEOUT" | "UPSTREAM_UNAVAILABLE";
+}> {
   const targetModel = env.OLLAMA_MODEL;
   const schedules = input.schedules ?? [];
   const totalSks = schedules.reduce((s, c) => s + (Number(c.creditHours) || 0), 0);
-  const nowDay = new Date().getDay() === 0 ? 7 : new Date().getDay();
+  const nowDay = getLocalDayOfWeek(new Date(), env.APP_TIMEZONE);
   const todayClasses = schedules
     .filter((s) => s.dayOfWeek === nowDay)
     .map((s) => `${s.subjectName} (${s.creditHours} SKS${s.startTime ? `, ${s.startTime}-${s.endTime || ""}` : ""})`);
@@ -1017,6 +1033,7 @@ Aturan penting:
       text: buildAcademicConversationalFallback(input),
       source: "ACADEMIC_FALLBACK",
       model: targetModel,
+      fallbackReason: classifyCoachFallbackReason(err),
     };
   }
 }

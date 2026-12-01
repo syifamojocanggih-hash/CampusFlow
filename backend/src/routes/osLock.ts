@@ -1,10 +1,12 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
+import { getLocalDateKey, toCalendarDateOnly } from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
-import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import { osLockService } from "../services/osLockService.ts";
+import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const osLockRouter = Router();
 
@@ -15,7 +17,9 @@ async function syncUserScreenTimeWithDb(
   userId: string,
   osActiveSeconds: number
 ): Promise<{ syncedMinutes: number; mergedSeconds: number }> {
-  const today = toUtcDateOnly(new Date());
+  const tz = await getUserTimeZone(userId);
+  const todayKey = getLocalDateKey(new Date(), tz);
+  const today = toCalendarDateOnly(todayKey, tz);
   const osMins = Math.floor(osActiveSeconds / 60);
 
   const existing = await prisma.dailyFussionLog.findUnique({
@@ -51,7 +55,7 @@ async function syncUserScreenTimeWithDb(
         status: "LOW",
       },
     });
-    await recalculateTodayBurnoutLog(userId, today);
+    await recalculateTodayBurnoutLog(userId, todayKey, tz);
   }
 
   return { syncedMinutes: mergedMins, mergedSeconds };

@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import test, { after, before, describe } from "node:test";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 import { createApp } from "../app.ts";
 import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
@@ -434,7 +435,7 @@ describe("Backend QA: Zod Validation, JWT Auth, Anti-IDOR, dan Rate Limiter", ()
       const now = new Date();
       const start = new Date(now.getTime() - 45 * 60_000).toISOString();
       const end = now.toISOString();
-      const todayStr = now.toISOString().slice(0, 10);
+      const todayStr = getLocalDateKey(now);
 
       // 1. Sedentary session +xp + burnout sync
       const sedPost = await fetch(`${baseUrl}/sedentary/sessions`, {

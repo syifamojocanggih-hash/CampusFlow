@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
+import { resolveTimeZone } from "../../../shared/date/localDate.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 
 export const usersRouter = Router();
@@ -16,6 +17,7 @@ const userSelectFields = {
   nim: true,
   email: true,
   department: true,
+  timezone: true,
   weeklyMetsTarget: true,
   targetRecoveryScore: true,
   currentStreakDays: true,
@@ -28,6 +30,23 @@ const settingsSchema = z.object({
   weeklyMetsTarget: z.number().int().min(300).max(10000).optional(),
   targetRecoveryScore: z.number().int().min(10).max(100).optional(),
   department: z.string().min(2).max(100).optional(),
+  timezone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine(
+      (tz) => {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: tz.trim() });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Zona waktu IANA tidak valid (contoh: Asia/Jakarta, Asia/Makassar, UTC)." }
+    )
+    .transform((tz) => resolveTimeZone(tz))
+    .optional(),
 });
 
 const baselineSchema = z.object({
@@ -55,6 +74,7 @@ async function handleUpdateProfile(req: AuthenticatedRequest, res: Response) {
     data: body,
     select: userSelectFields,
   });
+  invalidateUserReadCache(req.user!.sub);
   sendSuccess(res, updated);
 }
 

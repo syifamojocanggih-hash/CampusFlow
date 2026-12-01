@@ -114,13 +114,17 @@ export function createApp() {
     message: "Terlalu banyak percobaan autentikasi. Coba lagi dalam 1 menit.",
   });
 
-  // Root health probe (wajib HTTP 200 untuk Hugging Face Spaces / Render / Koyeb)
+  // Root & public minimal health probes (wajib HTTP 200 tanpa membocorkan info internal)
   app.get("/", (_req, res) => {
     res.status(200).json({
       status: "ok",
       service: "campusflow-backend",
       health: "/api/v1/health",
     });
+  });
+
+  app.get("/health", (_req, res) => {
+    res.status(200).json({ status: "ok" });
   });
 
   app.use("/api/v1/health", healthRouter);

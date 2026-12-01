@@ -357,7 +357,17 @@ async function main() {
       )
     );
 
-    console.log(JSON.stringify(results, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          benchmarkNote:
+            "Diukur terhadap MOCK Hugging Face ZeroGPU dan MOCK Google Gemini API; lonjakan throughput pada dashboard/history/KRS berasal dari cache hit in-memory (per proses).",
+          results,
+        },
+        null,
+        2
+      )
+    );
   } finally {
     globalThis.fetch = originalFetch;
     authLoginLimiter.reset();
