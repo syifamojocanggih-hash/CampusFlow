@@ -1,6 +1,20 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { allowedCorsOrigins, env } from "../config/env.ts";
+
+function resolveDefaultFrontendUrl(): string {
+  const candidate = env.FRONTEND_URL || allowedCorsOrigins[0];
+  if (candidate) {
+    try {
+      const u = new URL(candidate);
+      return `${u.protocol}//${u.host}`;
+    } catch {
+      // Ignore malformed candidate
+    }
+  }
+  return `http://localhost:${process.env.FRONTEND_PORT || 5180}`;
+}
 
 export interface OsScreenTimeState {
   dateKey: string;
@@ -132,7 +146,7 @@ class OsLockService {
   private isArmed = false;
   private reason = "Batas Waktu Screen Time Tercapai — Wajib Peregangan Aktif";
   private lockedAt: string | null = null;
-  private targetUrl = "http://localhost:5174";
+  private targetUrl = resolveDefaultFrontendUrl();
   private armedDurationSeconds: number | null = null;
   private armedAt: number | null = null;
   private enforcerTickCount = 0;
@@ -479,7 +493,7 @@ public class IdleTime {
     } catch {
       // Fallback to default local frontend URL
     }
-    return "http://localhost:5174";
+    return resolveDefaultFrontendUrl();
   }
 
   private clearArmedTimer(): void {

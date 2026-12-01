@@ -31,7 +31,7 @@ beforeEach(() => {
 
 /** Mengganti sementara model delegate Prisma (Proxy) selama eksekusi tes lalu mengembalikannya. */
 async function withStubbedPrisma(
-  stubs: Record<string, Record<string, unknown>>,
+  stubs: Record<string, Record<string, unknown> | ((...args: any[]) => unknown)>,
   fn: () => Promise<void>
 ) {
   const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -1405,8 +1405,8 @@ test("Rate limit per akun: dua user berbeda dari IP yang sama tidak saling membl
       },
     },
     async () => {
-      // User 1 melakukan 10 request (diizinkan hingga batas 10 per menit)
-      for (let i = 0; i < 10; i++) {
+      // User 1 melakukan 20 request (diizinkan hingga batas 20 pesan per jam per akun)
+      for (let i = 0; i < 20; i++) {
         const res = await fetch(`${baseUrl}/ai-coach/generate`, {
           method: "POST",
           headers: {
@@ -1418,7 +1418,7 @@ test("Rate limit per akun: dua user berbeda dari IP yang sama tidak saling membl
         assert.equal(res.status, 201, `Request user 1 ke-${i + 1} harus 201`);
       }
 
-      // Request ke-11 user 1 ditolak 429 TOO_MANY_REQUESTS
+      // Request ke-21 user 1 ditolak 429 RATE_LIMITED
       const resUser1Blocked = await fetch(`${baseUrl}/ai-coach/generate`, {
         method: "POST",
         headers: {
@@ -1427,7 +1427,7 @@ test("Rate limit per akun: dua user berbeda dari IP yang sama tidak saling membl
         },
         body: JSON.stringify({ notes: "request melebihi kuota" }),
       });
-      assert.equal(resUser1Blocked.status, 429, "User 1 harus mendapat 429 setelah 10 request");
+      assert.equal(resUser1Blocked.status, 429, "User 1 harus mendapat 429 setelah 20 request");
 
       // User 2 dari IP yang sama HARUS tetap bisa request (status 201, tidak terblokir oleh user 1)
       const resUser2 = await fetch(`${baseUrl}/ai-coach/generate`, {

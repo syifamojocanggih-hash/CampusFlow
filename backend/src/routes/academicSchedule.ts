@@ -6,6 +6,8 @@ import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { scheduleUploadLimiter } from "../middleware/rateLimit.ts";
 import { uploadKrs, uploadSchedulePdf } from "../middleware/upload.ts";
 import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { invalidateUserReadCache } from "../services/cache.ts";
+import { recordKrsParseMetric } from "../services/metrics.ts";
 import {
   computeKrsStressBreakdown,
   INDONESIAN_DAY_NAMES,
@@ -82,13 +84,22 @@ scheduleRouter.post(
         filename: req.file?.originalname || req.body?.fileName || req.body?.filename,
         allowImages: true,
       });
+      const parseStart = Date.now();
       const parseResult = await parseSchedulePdf(buffer, { apiKey, mimeType });
+      recordKrsParseMetric({
+        userId: req.user?.sub,
+        source: parseResult.source,
+        latencyMs: Date.now() - parseStart,
+        cacheHit: Boolean(parseResult.cacheHit),
+        fallbackUsed: parseResult.source === "LOCAL_FALLBACK",
+      });
       const summary = computeScheduleSummary(parseResult.items);
 
       sendSuccess(res, {
         previewOnly: true,
         extractedCount: parseResult.items.length,
         source: parseResult.source,
+        cacheHit: Boolean(parseResult.cacheHit),
         summary,
         items: parseResult.items,
         message:
@@ -138,6 +149,7 @@ scheduleRouter.post(
 
       // Hitung ulang Academic Load dan fusi Burnout Index hari ini secara konsisten (UTC date-only)
       const updatedBurnout = await recalculateTodayBurnoutLog(userId);
+      invalidateUserReadCache(userId);
 
       sendSuccess(
         res,
@@ -165,6 +177,7 @@ scheduleRouter.get("/", async (req: AuthenticatedRequest, res: Response, next: N
     const items = await prisma.academicSchedule.findMany({
       where: { userId },
       orderBy: [{ dayOfWeek: "asc" }, { subjectName: "asc" }],
+      take: 200,
     });
     sendSuccess(res, items);
   } catch (error) {
@@ -184,6 +197,7 @@ scheduleRouter.get(
       const schedules = await prisma.academicSchedule.findMany({
         where: { userId },
         orderBy: [{ dayOfWeek: "asc" }, { subjectName: "asc" }],
+        take: 200,
       });
 
       const parsedItems: ParsedCourseItem[] = schedules.map((s) => ({
@@ -234,6 +248,7 @@ scheduleRouter.post("/", async (req: AuthenticatedRequest, res: Response, next: 
     } catch {
       // Non-fatal in isolated mock tests
     }
+    invalidateUserReadCache(userId);
     sendSuccess(res, created, 201);
   } catch (error) {
     next(error);
@@ -501,6 +516,7 @@ scheduleRouter.patch("/:id", async (req: AuthenticatedRequest, res: Response, ne
     });
 
     const updatedBurnout = await recalculateTodayBurnoutLog(userId);
+    invalidateUserReadCache(userId);
     sendSuccess(res, { ...updated, updatedBurnout });
   } catch (error) {
     next(error);
@@ -519,6 +535,7 @@ scheduleRouter.delete("/:id", async (req: AuthenticatedRequest, res: Response, n
       where: { id, userId },
     });
     const updatedBurnout = await recalculateTodayBurnoutLog(userId);
+    invalidateUserReadCache(userId);
     sendSuccess(res, { deleted: true, updatedBurnout });
   } catch (error) {
     next(error);

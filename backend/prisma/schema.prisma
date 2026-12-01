@@ -200,6 +200,7 @@ model ActiveBreakSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, startTime])
+  @@index([userId, poseVerified, startTime])
 }
 
 model UserNotification {
@@ -218,6 +219,7 @@ model UserNotification {
 
   @@index([userId, createdAt])
   @@index([userId, logDate])
+  @@index([userId, isRead])
 }
 
 model FocusTask {

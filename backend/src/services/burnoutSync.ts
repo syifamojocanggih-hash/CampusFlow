@@ -1,3 +1,4 @@
+import { BURNOUT_CONSTANTS } from "../../../shared/contracts/index.ts";
 import { prisma } from "../lib/prisma.ts";
 import { calculateBurnoutRiskIndex } from "./burnoutScoring.ts";
 
@@ -79,7 +80,10 @@ export async function recalculateTodayBurnoutLog(
 
   const totalScreenTimeMins = existingLog?.totalScreenTimeMins ?? 0;
   const totalScreenHours = totalScreenTimeMins / 60.0;
-  const sleepHours = wellbeingLog?.sleepHours ?? existingLog?.sleepHours ?? 7.0;
+  const sleepHours =
+    wellbeingLog?.sleepHours ??
+    existingLog?.sleepHours ??
+    BURNOUT_CONSTANTS.DEFAULT_MISSING_SLEEP_HOURS;
 
   const calc = calculateBurnoutRiskIndex(
     todaySchedules.map((s) => ({
@@ -95,35 +99,61 @@ export async function recalculateTodayBurnoutLog(
     targetDate
   );
 
-  const updatedLog = await prisma.dailyFussionLog.upsert({
-    where: {
-      userId_logDate: {
+  let updatedLog;
+  try {
+    updatedLog = await prisma.dailyFussionLog.upsert({
+      where: {
+        userId_logDate: {
+          userId,
+          logDate: targetDate,
+        },
+      },
+      update: {
+        sleepHours,
+        academicLoadScore: calc.academicLoadScore,
+        screenFatigueScore: calc.screenFatigueScore,
+        recoveryScore: calc.recoveryScore,
+        verifiedBreakCount,
+        burnoutIndex: calc.burnoutIndex,
+        status: calc.status,
+      },
+      create: {
         userId,
         logDate: targetDate,
+        totalScreenTimeMins,
+        sleepHours,
+        academicLoadScore: calc.academicLoadScore,
+        screenFatigueScore: calc.screenFatigueScore,
+        recoveryScore: calc.recoveryScore,
+        verifiedBreakCount,
+        burnoutIndex: calc.burnoutIndex,
+        status: calc.status,
       },
-    },
-    update: {
-      sleepHours,
-      academicLoadScore: calc.academicLoadScore,
-      screenFatigueScore: calc.screenFatigueScore,
-      recoveryScore: calc.recoveryScore,
-      verifiedBreakCount,
-      burnoutIndex: calc.burnoutIndex,
-      status: calc.status,
-    },
-    create: {
-      userId,
-      logDate: targetDate,
-      totalScreenTimeMins,
-      sleepHours,
-      academicLoadScore: calc.academicLoadScore,
-      screenFatigueScore: calc.screenFatigueScore,
-      recoveryScore: calc.recoveryScore,
-      verifiedBreakCount,
-      burnoutIndex: calc.burnoutIndex,
-      status: calc.status,
-    },
-  });
+    });
+  } catch (err: any) {
+    // Handle race condition P2002 saat request paralel membuat baris hari yang sama bersamaan
+    if (err?.code === "P2002") {
+      updatedLog = await prisma.dailyFussionLog.update({
+        where: {
+          userId_logDate: {
+            userId,
+            logDate: targetDate,
+          },
+        },
+        data: {
+          sleepHours,
+          academicLoadScore: calc.academicLoadScore,
+          screenFatigueScore: calc.screenFatigueScore,
+          recoveryScore: calc.recoveryScore,
+          verifiedBreakCount,
+          burnoutIndex: calc.burnoutIndex,
+          status: calc.status,
+        },
+      });
+    } else {
+      throw err;
+    }
+  }
 
   return {
     fussionLogId: updatedLog.id,

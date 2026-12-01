@@ -401,7 +401,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       }
       setKrsPreviewItems(res.data.items);
       setKrsExtractionSource(
-        res.data.source === "GEMINI_API" ? "Google Gemini AI OCR" : "Ekstraktor Dokumen KRS"
+        res.data.source === "GEMINI_API"
+          ? "Google Gemini AI OCR"
+          : "Heuristik Lokal Backend (Fallback)"
       );
     } catch (err: unknown) {
       const msg =

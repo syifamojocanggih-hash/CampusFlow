@@ -75,6 +75,8 @@ export interface ApiErrorEnvelope {
       | "VALIDATION_ERROR"
       | "UNAUTHORIZED"
       | "NOT_FOUND"
+      | "RATE_LIMITED"
+      | "AI_QUEUE_FULL"
       | "AI_COACH_FALLBACK"
       | "INTERNAL_ERROR";
     message: string;
@@ -200,19 +202,65 @@ export interface AiCoachingInsightDTO {
 
 // ==============================================================================
 // PRD Versi 4.0 — Academic Strava & Burnout Risk Index Contracts
+// Konfigurasi terpusat tunggal untuk bobot, konstanta kalibrasi, kurva eskalasi
+// ujian, batas domain fisik, dan ambang zona Burnout Risk Index (0-100).
 // ==============================================================================
 
 export const BURNOUT_CONSTANTS = {
+  // Parameter komponen utama (PRD v4.0)
   MAX_SAFE_SCREEN_HOURS: 8.0,
   SCREEN_FATIGUE_COEFFICIENT: 2.5,
   THEORY_SKS_WEIGHT: 1.0,
   PRACTICUM_SKS_WEIGHT: 1.5,
-  EXAM_PROXIMITY_PENALTY: 3.0,
+  EXAM_PROXIMITY_PENALTY: 3.0, // Fallback jika isExamWeek=true tanpa examDate
   SLEEP_RECOVERY_MAX_SCORE: 40.0,
+  IDEAL_SLEEP_HOURS: 8.0,
   ACTIVE_BREAK_SCORE_PER_SESSION: 10.0,
+
+  // Parameter kalibrasi terstandardisasi pada kalkulasi Burnout Risk Index (0-100)
+  ACADEMIC_STRAIN_MULTIPLIER: 3.0,
+  ACADEMIC_STRAIN_CAP: 40.0,
+  BASE_SCREEN_STRAIN_PER_HOUR: 2.0,
+  EXCESS_SCREEN_FATIGUE_MULTIPLIER: 1.5,
+  SCREEN_STRAIN_CAP: 35.0,
+  SLEEP_DEFICIT_MULTIPLIER: 6.0,
+  SLEEP_DEFICIT_CAP: 35.0,
+  BREAK_RELIEF_PER_SESSION: 8.0,
+  BREAK_RELIEF_CAP: 32.0,
+  OPTIMAL_SLEEP_BONUS_THRESHOLD: 7.5,
+  OPTIMAL_SLEEP_BONUS_POINTS: 5.0,
+
+  // Penanganan edge case & batas domain
+  DEFAULT_MISSING_SLEEP_HOURS: 7.0,
+  MAX_PHYSICAL_HOURS_PER_DAY: 24.0,
+  MIN_BURNOUT_INDEX: 0.0,
+  MAX_BURNOUT_INDEX: 100.0,
+
+  // Ambang zona risiko
   BURNOUT_THRESHOLD_LOW: 40.0,
   BURNOUT_THRESHOLD_HIGH: 75.0,
 } as const;
+
+export type ExamEscalationTier = "NONE" | "H_14_TO_8" | "H_7_TO_4" | "H_3_TO_1" | "H_0";
+
+export interface ExamEscalationBand {
+  readonly tier: Exclude<ExamEscalationTier, "NONE">;
+  readonly minDays: number;
+  readonly maxDays: number;
+  readonly penalty: number;
+  readonly label: string;
+}
+
+/**
+ * Kurva eskalasi kedekatan ujian (H-14 s/d H-0) yang terpusat.
+ * Disusun dari tingkat kedekatan paling kritis ke paling dini.
+ */
+export const EXAM_ESCALATION_CURVE: readonly ExamEscalationBand[] = [
+  { tier: "H_0", minDays: 0, maxDays: 0, penalty: 4.0, label: "Hari Ujian (H-0)" },
+  { tier: "H_3_TO_1", minDays: 1, maxDays: 3, penalty: 3.0, label: "Kritis Pra-Ujian (H-3 s/d H-1)" },
+  { tier: "H_7_TO_4", minDays: 4, maxDays: 7, penalty: 1.5, label: "Persiapan Intensif (H-7 s/d H-4)" },
+  { tier: "H_14_TO_8", minDays: 8, maxDays: 14, penalty: 0.5, label: "Peringatan Dini (H-14 s/d H-8)" },
+] as const;
 
 export type BurnoutRiskStatus = "LOW" | "MODERATE" | "HIGH";
 

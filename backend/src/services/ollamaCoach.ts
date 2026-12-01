@@ -8,6 +8,11 @@ import {
   detectDistressKeywords as sharedDetectDistressKeywords,
   stripNullFields,
 } from "./coachShared.ts";
+import {
+  executeWithRetryAndBreaker,
+  hfAiCircuitBreaker,
+  isLocalUrl,
+} from "./resilience.ts";
 
 export interface Telemetry7DaysInput {
   today: {
@@ -560,66 +565,76 @@ async function postOllamaChat(
 ): Promise<OllamaChatRawResponse> {
   const cleanBase = baseUrl.replace(/\/+$/, "");
 
-  if (cleanBase.includes(".hf.space")) {
-    const signal = AbortSignal.timeout(timeoutMs);
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (env.HF_TOKEN) {
-      headers.Authorization = `Bearer ${env.HF_TOKEN}`;
-    }
-    const submitRes = await fetchFn(`${cleanBase}/gradio_api/call/chat_api`, {
-      method: "POST",
-      headers,
-      signal,
-      body: JSON.stringify({ data: [JSON.stringify(payload)] }),
-    });
-    if (!submitRes.ok) {
-      throw new Error(`HF Gradio submit HTTP ${submitRes.status}`);
-    }
-    const { event_id: eventId } = (await submitRes.json()) as { event_id?: string };
-    if (!eventId) {
-      throw new Error("HF Gradio missing event_id");
-    }
+  if (isLocalUrl(cleanBase) && env.OLLAMA_ENABLED !== "true") {
+    throw new Error("Ollama lokal dinonaktifkan di environment ini (OLLAMA_ENABLED=false)");
+  }
 
-    const sseRes = await fetchFn(`${cleanBase}/gradio_api/call/chat_api/${eventId}`, {
-      method: "GET",
-      headers: env.HF_TOKEN ? { Authorization: `Bearer ${env.HF_TOKEN}` } : undefined,
-      signal,
-    });
-    if (!sseRes.ok) {
-      throw new Error(`HF Gradio result HTTP ${sseRes.status}`);
-    }
-
-    const sseText = await sseRes.text();
-    const lines = sseText.split(/\r?\n/);
-    let currentEvent = "";
-    for (const line of lines) {
-      if (line.startsWith("event:")) {
-        currentEvent = line.slice(6).trim();
-      } else if (line.startsWith("data:") && currentEvent === "complete") {
-        const parsedArr = JSON.parse(line.slice(5).trim()) as unknown[];
-        const first = parsedArr[0];
-        if (typeof first === "string") {
-          return JSON.parse(first) as OllamaChatRawResponse;
+  return executeWithRetryAndBreaker(
+    hfAiCircuitBreaker,
+    async () => {
+      if (cleanBase.includes(".hf.space")) {
+        const signal = AbortSignal.timeout(timeoutMs);
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (env.HF_TOKEN) {
+          headers.Authorization = `Bearer ${env.HF_TOKEN}`;
         }
-      } else if (line.startsWith("data:") && currentEvent === "error") {
-        throw new Error(`HF Gradio error: ${line.slice(5).trim()}`);
+        const submitRes = await fetchFn(`${cleanBase}/gradio_api/call/chat_api`, {
+          method: "POST",
+          headers,
+          signal,
+          body: JSON.stringify({ data: [JSON.stringify(payload)] }),
+        });
+        if (!submitRes.ok) {
+          throw new Error(`HF Gradio submit HTTP ${submitRes.status}`);
+        }
+        const { event_id: eventId } = (await submitRes.json()) as { event_id?: string };
+        if (!eventId) {
+          throw new Error("HF Gradio missing event_id");
+        }
+
+        const sseRes = await fetchFn(`${cleanBase}/gradio_api/call/chat_api/${eventId}`, {
+          method: "GET",
+          headers: env.HF_TOKEN ? { Authorization: `Bearer ${env.HF_TOKEN}` } : undefined,
+          signal,
+        });
+        if (!sseRes.ok) {
+          throw new Error(`HF Gradio result HTTP ${sseRes.status}`);
+        }
+
+        const sseText = await sseRes.text();
+        const lines = sseText.split(/\r?\n/);
+        let currentEvent = "";
+        for (const line of lines) {
+          if (line.startsWith("event:")) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith("data:") && currentEvent === "complete") {
+            const parsedArr = JSON.parse(line.slice(5).trim()) as unknown[];
+            const first = parsedArr[0];
+            if (typeof first === "string") {
+              return JSON.parse(first) as OllamaChatRawResponse;
+            }
+          } else if (line.startsWith("data:") && currentEvent === "error") {
+            throw new Error(`HF Gradio error: ${line.slice(5).trim()}`);
+          }
+        }
+        throw new Error("HF Gradio SSE ended without complete event");
       }
-    }
-    throw new Error("HF Gradio SSE ended without complete event");
-  }
 
-  const response = await fetchFn(`${cleanBase}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify(payload),
-  });
+      const response = await fetchFn(`${cleanBase}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(payload),
+      });
 
-  if (!response.ok) {
-    throw new Error(`Ollama HTTP ${response.status}`);
-  }
+      if (!response.ok) {
+        throw new Error(`Ollama HTTP ${response.status}`);
+      }
 
-  return (await response.json()) as OllamaChatRawResponse;
+      return (await response.json()) as OllamaChatRawResponse;
+    },
+    { maxRetries: 1 }
+  );
 }
 
 /** Mengirim permintaan chat terstruktur ke `/api/chat` Ollama dan memvalidasi JSON output 5 field resmi. */
@@ -817,6 +832,15 @@ export async function checkOllamaStatus(
   modelName: string = env.OLLAMA_MODEL
 ): Promise<OllamaStatusResult> {
   const baseUrl = env.OLLAMA_BASE_URL.replace(/\/+$/, "");
+  if (isLocalUrl(baseUrl) && env.OLLAMA_ENABLED !== "true") {
+    return {
+      reachable: false,
+      baseUrl,
+      configuredModel: modelName,
+      modelInstalled: false,
+      availableModels: [],
+    };
+  }
   try {
     const response = await fetchFn(`${baseUrl}/api/tags`, {
       method: "GET",

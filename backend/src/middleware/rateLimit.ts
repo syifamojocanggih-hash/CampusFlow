@@ -7,6 +7,7 @@ export interface RateLimiterOptions {
   message?: string;
   keyGenerator?: (req: Request) => string;
   skipSuccessfulRequests?: boolean;
+  onLimitReached?: (req: Request) => void;
 }
 
 interface BucketEntry {
@@ -62,6 +63,7 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiterMiddl
     }
 
     if (existing.count >= options.maxRequests) {
+      options.onLimitReached?.(req);
       const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
       res.setHeader("Retry-After", String(retryAfterSec));
       res.status(429).json({

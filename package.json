@@ -10,12 +10,20 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "guard": "node scripts/guard-check.mjs",
     "dev": "node scripts/dev.mjs",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
+    "lint": "node scripts/lint.mjs",
     "test:shared": "node --test shared/vision/poseHeuristics.test.ts",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "build:backend": "npm --prefix backend run build",
     "build:frontend": "npm --prefix frontend run build",
     "test:backend": "npm --prefix backend test",
-    "test:frontend": "npm --prefix frontend test"
+    "predemo": "npm --prefix backend run predemo",
+    "test:frontend": "npm --prefix frontend test && npm --prefix frontend run test:ui",
+    "test:e2e": "playwright test",
+    "test:all": "npm run typecheck && npm run lint && npm run test:shared && npm run test:backend && npm run test:frontend && npm run build:backend && npm run build:frontend && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }

@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateActivityMets } from "../services/clinicalScoring.ts";
+import { invalidateUserReadCache } from "../services/cache.ts";
 import { syncDailyWellbeingAggregates, toUtcDateOnly } from "../services/dailyAggregation.ts";
 
 export const activitiesRouter = Router();
@@ -51,11 +52,15 @@ activitiesRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res) =
   });
 
   await syncDailyWellbeingAggregates(userId, activityDate);
+  invalidateUserReadCache(userId);
   sendSuccess(res, activity, 201);
 });
 
 activitiesRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {
-  const days = Math.min(30, Math.max(1, Number(req.query.days ?? 7)));
+  const rawDays = Number(req.query.days ?? 7);
+  const days = Number.isFinite(rawDays) ? Math.min(30, Math.max(1, Math.floor(rawDays))) : 7;
+  const rawLimit = Number(req.query.limit ?? 150);
+  const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 150;
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
   since.setUTCDate(since.getUTCDate() - (days - 1));
@@ -64,6 +69,7 @@ activitiesRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) =>
     prisma.physicalActivity.findMany({
       where: { userId: req.user!.sub, activityDate: { gte: since } },
       orderBy: [{ activityDate: "desc" }, { createdAt: "desc" }],
+      take: limit,
     }),
     prisma.user.findUnique({
       where: { id: req.user!.sub },

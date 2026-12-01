@@ -5,6 +5,12 @@ import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateBurnoutRiskIndex } from "../services/burnoutScoring.ts";
 import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import {
+  buildUserCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  invalidateUserReadCache,
+  userReadCache,
+} from "../services/cache.ts";
 
 export const burnoutRouter = Router();
 
@@ -134,6 +140,7 @@ async function handleCalculateBurnout(
       },
     });
 
+    invalidateUserReadCache(userId);
     sendSuccess(res, log);
   } catch (error) {
     next(error);
@@ -161,6 +168,12 @@ burnoutRouter.get("/history", async (req: AuthenticatedRequest, res: Response, n
     const userId = req.user!.sub;
     const rawDays = Number(req.query.days ?? 14);
     const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.floor(rawDays))) : 14;
+
+    const cacheKey = buildUserCacheKey(userId, `burnout-history:${days}`);
+    const cached = userReadCache.get(cacheKey);
+    if (cached) {
+      return sendSuccess(res, cached);
+    }
 
     const startDate = toUtcDateOnly();
     startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
@@ -201,7 +214,7 @@ burnoutRouter.get("/history", async (req: AuthenticatedRequest, res: Response, n
     const highRiskDaysCount = items.filter((item) => item.status === "HIGH").length;
     const totalVerifiedBreaks = items.reduce((sum, item) => sum + item.verifiedBreakCount, 0);
 
-    sendSuccess(res, {
+    const responsePayload = {
       days,
       count: items.length,
       summary: {
@@ -217,7 +230,10 @@ burnoutRouter.get("/history", async (req: AuthenticatedRequest, res: Response, n
         totalVerifiedBreaks,
       },
       items,
-    });
+    };
+
+    userReadCache.set(cacheKey, responsePayload, DASHBOARD_CACHE_TTL_MS);
+    sendSuccess(res, responsePayload);
   } catch (error) {
     next(error);
   }

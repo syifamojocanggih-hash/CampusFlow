@@ -1,5 +1,7 @@
 import { PDFParse } from "pdf-parse";
 import { withParseTimeout } from "./fileValidation.ts";
+import { executeWithRetryAndBreaker, geminiCircuitBreaker } from "./resilience.ts";
+import { hashBufferSha256, KRS_CACHE_TTL_MS, krsParseCache } from "./cache.ts";
 import { z } from "zod";
 import { env } from "../config/env.ts";
 import { AppError } from "../lib/response.ts";
@@ -604,6 +606,7 @@ export async function parseSchedulePdf(
   items: ExtractedScheduleItem[];
   source: "GEMINI_API" | "LOCAL_FALLBACK";
   rawTextPreview?: string;
+  cacheHit?: boolean;
 }> {
   if (!pdfBuffer || pdfBuffer.length === 0) {
     throw new AppError(400, "VALIDATION_ERROR", "Buffer file PDF kosong.");
@@ -614,6 +617,22 @@ export async function parseSchedulePdf(
   const mimeType = options.mimeType || "application/pdf";
   const isImage = mimeType.startsWith("image/");
   const isPlainText = mimeType.startsWith("text/");
+  const fileSha256 = hashBufferSha256(pdfBuffer);
+  const krsCacheKey = `krs:${fileSha256}:${mimeType}:${
+    options.preferLocalFallback ? "local" : apiKey ? "gemini" : "nokey"
+  }`;
+
+  if (!options.preferLocalFallback && apiKey) {
+    const cached = krsParseCache.get(krsCacheKey);
+    if (cached && cached.source === "GEMINI_API") {
+      return {
+        items: cached.items as ExtractedScheduleItem[],
+        source: cached.source,
+        rawTextPreview: cached.rawTextPreview,
+        cacheHit: true,
+      };
+    }
+  }
 
   const extractLocalText = async (): Promise<string> => {
     if (isPlainText) {
@@ -679,51 +698,66 @@ export async function parseSchedulePdf(
         generationConfig.responseMimeType = "application/json";
       }
 
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
+      const resJson = await executeWithRetryAndBreaker(
+        geminiCircuitBreaker,
+        async () => {
+          const response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(env.GEMINI_TIMEOUT_MS),
+            body: JSON.stringify({
+              contents: [
                 {
-                  inlineData: {
-                    mimeType: isPlainText ? "text/plain" : mimeType,
-                    data: base64Data,
-                  },
-                },
-                {
-                  text: GEMINI_SYSTEM_PROMPT,
+                  role: "user",
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: isPlainText ? "text/plain" : mimeType,
+                        data: base64Data,
+                      },
+                    },
+                    {
+                      text: GEMINI_SYSTEM_PROMPT,
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          generationConfig,
-        }),
+              generationConfig,
+            }),
+          });
+
+          if (!response.ok) {
+            lastErrorStatus = response.status;
+            lastErrorText = await response.text().catch(() => "");
+            throw new Error(`Gemini HTTP ${response.status}: ${lastErrorText.slice(0, 150)}`);
+          }
+
+          return (await response.json()) as any;
+        },
+        { maxRetries: 1 }
+      ).catch((err) => {
+        console.warn(`[Gemini API Error] Model ${cleanModel}: ${err instanceof Error ? err.message : err}`);
+        return null;
       });
 
-      if (!response.ok) {
-        lastErrorStatus = response.status;
-        lastErrorText = await response.text().catch(() => "");
-        console.warn(`[Gemini API Error] Model ${cleanModel} HTTP ${response.status}: ${lastErrorText.slice(0, 200)}`);
-        // Jika 404 (model deprecated) atau 503/429 (overloaded), coba model berikutnya
-        if (response.status === 404 || response.status === 503 || response.status === 429) {
-          continue;
+      if (!resJson) {
+        if (lastErrorStatus === 401 || lastErrorStatus === 403) {
+          break;
         }
-        break;
+        continue;
       }
 
-      const resJson: any = await response.json();
       const candidateText =
         resJson.candidates?.[0]?.content?.parts?.[0]?.text || "";
 
       const items = parseGeminiResponse(candidateText);
-      return {
+      const parsedResult = {
         items,
-        source: "GEMINI_API",
+        source: "GEMINI_API" as const,
         rawTextPreview: candidateText.substring(0, 300),
       };
+      krsParseCache.set(krsCacheKey, parsedResult, KRS_CACHE_TTL_MS);
+      return { ...parsedResult, cacheHit: false };
     }
 
     // Fallback lokal jika seluruh model Gemini menolak atau rate limited

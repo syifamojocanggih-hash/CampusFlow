@@ -17,6 +17,12 @@ import {
   syncAutoSleepToDatabase,
 } from "../services/autoSleepService.ts";
 import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import {
+  buildUserCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  invalidateUserReadCache,
+  userReadCache,
+} from "../services/cache.ts";
 
 export const wellbeingRouter = Router();
 export const assessmentsRouter = Router();
@@ -147,6 +153,8 @@ async function handleSubmitDailyWellbeing(req: AuthenticatedRequest, res: Respon
     // Non-fatal jika dipanggil pada lingkungan mock test yang hanya men-stub DailyWellbeingLog
   }
 
+  invalidateUserReadCache(userId);
+
   sendSuccess(
     res,
     { ...saved, sedentaryRiskStatus: triad.sedentaryRiskStatus, currentStreakDays },
@@ -169,6 +177,7 @@ wellbeingRouter.post("/auto-sleep", requireAuth, async (req: AuthenticatedReques
 
   const record = computeAutoSleepRecord(body);
   const synced = await syncAutoSleepToDatabase(userId, record);
+  invalidateUserReadCache(userId);
 
   sendSuccess(res, synced, 200);
 });
@@ -245,6 +254,12 @@ wellbeingRouter.get("/history", requireAuth, async (req: AuthenticatedRequest, r
   const rawDays = Number(req.query.days ?? 14);
   const days = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.floor(rawDays))) : 14;
 
+  const cacheKey = buildUserCacheKey(userId, `wellbeing-history:${days}`);
+  const cached = userReadCache.get(cacheKey);
+  if (cached) {
+    return sendSuccess(res, cached);
+  }
+
   const startDate = new Date();
   startDate.setUTCHours(0, 0, 0, 0);
   startDate.setUTCDate(startDate.getUTCDate() - (days - 1));
@@ -257,14 +272,17 @@ wellbeingRouter.get("/history", requireAuth, async (req: AuthenticatedRequest, r
     orderBy: { logDate: "asc" },
   });
 
-  sendSuccess(res, {
+  const payload = {
     days,
     count: logs.length,
     items: logs.map((item) => ({
       ...item,
       logDate: item.logDate.toISOString().slice(0, 10),
     })),
-  });
+  };
+  userReadCache.set(cacheKey, payload, DASHBOARD_CACHE_TTL_MS);
+
+  sendSuccess(res, payload);
 });
 
 assessmentsRouter.get("/", requireAuth, async (req: AuthenticatedRequest, res) => {

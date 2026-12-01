@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { invalidateUserReadCache } from "../services/cache.ts";
 import { syncDailyWellbeingAggregates } from "../services/dailyAggregation.ts";
 
 export const sedentaryRouter = Router();
@@ -75,17 +76,22 @@ sedentaryRouter.post("/sessions", requireAuth, async (req: AuthenticatedRequest,
   } catch {
     // Non-fatal in isolated mock tests
   }
+  invalidateUserReadCache(userId);
 
   sendSuccess(res, session, 201);
 });
 
 sedentaryRouter.get("/sessions", requireAuth, async (req: AuthenticatedRequest, res) => {
-  const days = Math.min(30, Math.max(1, Number(req.query.days ?? 7)));
+  const rawDays = Number(req.query.days ?? 7);
+  const days = Number.isFinite(rawDays) ? Math.min(30, Math.max(1, Math.floor(rawDays))) : 7;
+  const rawLimit = Number(req.query.limit ?? 100);
+  const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 100;
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
   const sessions = await prisma.sedentarySession.findMany({
     where: { userId: req.user!.sub, startTime: { gte: since } },
     orderBy: { startTime: "desc" },
+    take: limit,
   });
 
   sendSuccess(res, sessions);

@@ -9,12 +9,52 @@ import {
   getDailyActivityAndSedentaryTotals,
   toUtcDateOnly,
 } from "../services/dailyAggregation.ts";
+import {
+  buildUserCacheKey,
+  DASHBOARD_CACHE_TTL_MS,
+  userReadCache,
+} from "../services/cache.ts";
+import { recordDashboardCacheMetric } from "../services/metrics.ts";
 
 export const dashboardRouter = Router();
+const inFlightDashboard = new Map<string, Promise<unknown>>();
+
+async function getOrComputeDashboard<T>(
+  userId: string,
+  scope: string,
+  compute: () => Promise<T>
+): Promise<T> {
+  const key = buildUserCacheKey(userId, scope);
+  const cached = userReadCache.get(key) as T | undefined;
+  if (cached !== undefined) {
+    recordDashboardCacheMetric(true);
+    return cached;
+  }
+
+  recordDashboardCacheMetric(false);
+  const existingFlight = inFlightDashboard.get(key) as Promise<T> | undefined;
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const promise = compute()
+    .then((data) => {
+      userReadCache.set(key, data, DASHBOARD_CACHE_TTL_MS);
+      return data;
+    })
+    .finally(() => {
+      inFlightDashboard.delete(key);
+    });
+
+  inFlightDashboard.set(key, promise);
+  return promise;
+}
 
 dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
   const days = Math.min(30, Math.max(1, Number(req.query.days ?? 14)));
+
+  const payload = await getOrComputeDashboard(userId, `triad:${days}`, async () => {
 
   const todayDate = toUtcDateOnly(new Date());
   const sinceHistory = new Date(todayDate);
@@ -28,9 +68,28 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
     prisma.dailyWellbeingLog.findMany({
       where: { userId, logDate: { gte: sinceHistory } },
       orderBy: { logDate: "asc" },
+      select: {
+        logDate: true,
+        sleepHours: true,
+        sleepQualityScore: true,
+        nonAcademicScreenHours: true,
+        pss4TotalScore: true,
+        totalSedentaryHours: true,
+        totalMvpaMinutes: true,
+        triadPillarsMet: true,
+        stressRiskLevel: true,
+      },
+      take: 30,
     }),
     prisma.physicalActivity.findMany({
       where: { userId, activityDate: { gte: since7Days } },
+      select: {
+        activityDate: true,
+        stepsCount: true,
+        calculatedMets: true,
+        intensityType: true,
+      },
+      take: 200,
     }),
     getDailyActivityAndSedentaryTotals(userId, todayDate),
   ]);
@@ -92,7 +151,7 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
     // Tetap kompatibel pada unit test yang hanya men-stub tabel Triad inti
   }
 
-  sendSuccess(res, {
+  return {
     today: {
       totalSedentaryHours: todaySedentaryHours,
       totalMvpaMinutes: todayMvpaMinutes,
@@ -132,7 +191,10 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
       pss4TotalScore: log.pss4TotalScore,
       triadPillarsMet: log.triadPillarsMet,
     })),
+  };
   });
+
+  sendSuccess(res, payload);
 });
 
 /**
@@ -141,6 +203,7 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
  */
 dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
+  const payload = await getOrComputeDashboard(userId, "daily-summary", async () => {
   const todayUtc = toLocalUtcDateOnly(new Date());
   const todayStr = todayUtc.toISOString().slice(0, 10);
   const dayOfWeek = todayUtc.getUTCDay() === 0 ? 7 : todayUtc.getUTCDay();
@@ -175,6 +238,7 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
     prisma.academicSchedule.findMany({
       where: { userId, dayOfWeek },
       orderBy: [{ startTime: "asc" }, { subjectName: "asc" }],
+      take: 100,
     }),
     prisma.dailyWellbeingLog.findUnique({
       where: { userId_logDate: { userId, logDate: todayUtc } },
@@ -182,10 +246,12 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
     prisma.physicalActivity.findMany({
       where: { userId, activityDate: todayUtc },
       orderBy: { createdAt: "desc" },
+      take: 100,
     }),
     prisma.activeBreakSession.findMany({
       where: { userId, startTime: { gte: localDayStart, lt: localDayEnd } },
       orderBy: { startTime: "desc" },
+      take: 100,
     }),
     recalculateTodayBurnoutLog(userId, todayUtc),
     prisma.userNotification.count({
@@ -202,7 +268,7 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
   const todayMvpaMinutes = todayActivities.reduce((sum, a) => sum + a.durationMinutes, 0);
   const todayTotalSks = todaySchedules.reduce((sum, s) => sum + s.creditHours, 0);
 
-  sendSuccess(res, {
+  return {
     logDate: todayStr,
     dayOfWeek,
     user,
@@ -232,5 +298,8 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
       stressRiskLevel: todayWellbeing?.stressRiskLevel ?? "LOW",
     },
     unreadNotifications,
+  };
   });
+
+  sendSuccess(res, payload);
 });

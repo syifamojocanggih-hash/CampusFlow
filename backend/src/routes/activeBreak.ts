@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { recalculateTodayBurnoutLog, toUtcDateOnly } from "../services/burnoutSync.ts";
+import { invalidateUserReadCache } from "../services/cache.ts";
 import { osLockService } from "../services/osLockService.ts";
 
 export const activeBreakRouter = Router();
@@ -54,6 +55,7 @@ activeBreakRouter.post(
 
       // Sinkronkan DailyFussionLog hari terkait agar Recovery Score (+10 poin) langsung tercermin
       const updatedBurnout = await recalculateTodayBurnoutLog(userId, startDateTime);
+      invalidateUserReadCache(userId);
 
       sendSuccess(
         res,

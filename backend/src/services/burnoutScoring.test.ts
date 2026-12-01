@@ -145,4 +145,65 @@ describe("Burnout Scoring Service (PRD v4.0)", () => {
     assert.equal(resHigh.burnoutIndex, 97);
     assert.equal(resHigh.status, "HIGH");
   });
+
+  it("Edge cases: clamp 0-100 ketat, tidur 0 jam, dan data hilang/NaN/Infinity/negatif aman", () => {
+    const today = new Date("2026-12-15T00:00:00.000Z");
+
+    // 1. Raw negatif -> wajib clamp ke 0 (bukan negatif)
+    const clampedZero = calculateBurnoutRiskIndex(
+      [{ creditHours: 2, isPracticum: false }], // Academic 6
+      2.0, // Screen 4
+      8.5, // SleepDeficit 0, OptimalBonus -5
+      4, // BreakRelief -32 -> raw = 6 + 4 - 32 - 5 = -27 -> clamp 0
+      today
+    );
+    assert.equal(clampedZero.burnoutIndex, 0);
+    assert.equal(clampedZero.status, "LOW");
+
+    // 2. Raw > 100 (40 + 35 + 35 = 110) -> wajib clamp ke 100
+    const clampedHundred = calculateBurnoutRiskIndex(
+      [
+        { creditHours: 4, isPracticum: true, isExamWeek: true, examDate: today },
+        { creditHours: 4, isPracticum: true, isExamWeek: true, examDate: today },
+      ], // AL = 20 -> Academic cap 40
+      15.0, // ST = 17.5 -> Screen cap 35
+      0.0, // Tidur eksplisit 0 jam -> SleepDeficit cap 35
+      0,
+      today
+    );
+    assert.equal(clampedHundred.recoveryScore, 0);
+    assert.equal(clampedHundred.burnoutIndex, 100);
+    assert.equal(clampedHundred.status, "HIGH");
+
+    // 3. Tidur eksplisit 0 jam TIDAK boleh diimputasi jadi 7.0 jam
+    assert.equal(calculateRecoveryScore(0, 0), 0);
+
+    // 4. Data hilang (null/undefined), NaN, Infinity, atau nilai negatif tidak boleh menyebarkan NaN
+    const corrupted = calculateBurnoutRiskIndex(
+      [
+        null,
+        { creditHours: -5, isPracticum: false },
+        { creditHours: Number.NaN, isPracticum: true },
+        { creditHours: Number.POSITIVE_INFINITY, isPracticum: false },
+      ],
+      Number.NaN,
+      null, // missing sleep -> fallback 7.0 jam -> SleepDeficit = 6, Recovery = 35
+      -3,
+      today
+    );
+    assert.equal(Number.isFinite(corrupted.burnoutIndex), true);
+    assert.equal(corrupted.academicLoadScore, 0);
+    assert.equal(corrupted.screenFatigueScore, 0);
+    assert.equal(corrupted.recoveryScore, 35); // (7/8)*40 = 35
+    assert.equal(corrupted.burnoutIndex, 6); // (8 - 7) * 6 = 6
+    assert.equal(corrupted.status, "LOW");
+
+    // 5. Schedules null/undefined + jam fisik > 24 jam dibatasi aman ke [0, 24]
+    assert.equal(calculateAcademicLoadScore(null), 0);
+    assert.equal(calculateAcademicLoadScore(undefined), 0);
+    // screenTime 30 jam disanitasi ke 24 jam -> (24 - 8) * 2.5 = 40.0
+    assert.equal(calculateScreenTimeFatigue(30), 40);
+    assert.equal(calculateScreenTimeFatigue(-10), 0);
+    assert.equal(calculateScreenTimeFatigue(Number.POSITIVE_INFINITY), 0);
+  });
 });

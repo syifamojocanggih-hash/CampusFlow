@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
+import { invalidateUserReadCache } from "../services/cache.ts";
 
 export const usersRouter = Router();
 export const visionRouter = Router();
@@ -113,6 +114,7 @@ usersRouter.delete("/me/data", requireAuth, async (req: AuthenticatedRequest, re
     }),
   ]);
 
+  invalidateUserReadCache(userId);
   sendSuccess(res, { cleared: true });
 });
 

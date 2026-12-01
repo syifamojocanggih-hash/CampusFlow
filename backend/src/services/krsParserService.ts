@@ -2,6 +2,7 @@ import { PDFParse } from "pdf-parse";
 import { z } from "zod";
 import { env } from "../config/env.ts";
 import { sanitizeDocumentTextForPrompt, withParseTimeout } from "./fileValidation.ts";
+import { executeWithRetryAndBreaker, geminiCircuitBreaker } from "./resilience.ts";
 import {
   calculateAcademicLoadScore,
   type ScheduleItemInput,
@@ -406,9 +407,6 @@ ${sanitizeDocumentTextForPrompt(input.text || "", 5000)}
 Kembalikan HANYA array JSON murni.`;
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
-
     const parts: any[] = [{ text: prompt }];
 
     // Jika teks kosong tetapi ada buffer dokumen, sertakan inlineData multimodal
@@ -425,27 +423,34 @@ Kembalikan HANYA array JSON murni.`;
       env.GEMINI_MODEL
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const response = await fetch(endpointUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-        },
-      }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
+    const body = await executeWithRetryAndBreaker(
+      geminiCircuitBreaker,
+      async () => {
+        const response = await fetch(endpointUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json",
+            },
+          }),
+          signal: AbortSignal.timeout(env.GEMINI_TIMEOUT_MS),
+        });
 
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      console.warn(`[Gemini KRS Parser] Request gagal dengan status ${response.status}: ${errText.slice(0, 200)}`);
-      return null;
-    }
+        if (!response.ok) {
+          const errText = await response.text().catch(() => "");
+          throw new Error(
+            `Gemini HTTP ${response.status}: ${errText.slice(0, 150)}`
+          );
+        }
 
-    const body: any = await response.json();
+        return (await response.json()) as any;
+      },
+      { maxRetries: 2 }
+    );
+
     const candidateText = body.candidates?.[0]?.content?.parts?.[0]?.text || "";
 
     const jsonMatch = candidateText.match(/\[\s*\{[\s\S]*\}\s*\]/);

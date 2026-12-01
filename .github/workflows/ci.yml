@@ -1,0 +1,84 @@
+name: CampusFlow QA CI
+
+on:
+  push:
+    branches:
+      - main
+      - backend
+      - frontend
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  qa-pipeline:
+    name: Typecheck, Lint, Tests, Build & E2E
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: rootpassword
+          MYSQL_DATABASE: campusflow_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -prootpassword"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: mysql://root:rootpassword@127.0.0.1:3306/campusflow_ci
+      JWT_SECRET: campusflow-ci-super-secret-key-min-32-characters
+      OLLAMA_ENABLED: "false"
+      NODE_ENV: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies (root, backend, frontend)
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Generate Prisma Client & sync CI schema
+        run: |
+          npm --prefix backend exec -- prisma generate
+          npm --prefix backend exec -- prisma db push
+
+      - name: Typecheck (backend & frontend)
+        run: npm run typecheck
+
+      - name: Lint & Schema Validate
+        run: npm run lint
+
+      - name: Unit & Integration Tests (shared, backend, frontend Vitest)
+        run: |
+          npm run test:shared
+          npm run test:backend
+          npm run test:frontend
+
+      - name: Build (backend & frontend)
+        run: |
+          npm run build:backend
+          npm run build:frontend
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E
+        run: npm run test:e2e

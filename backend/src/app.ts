@@ -65,7 +65,7 @@ export function createApp() {
       ) {
         return true;
       }
-      // Domain HTTPS tunnel & platform hosting gratis (Cloudflare, Vercel, Netlify, HF Spaces)
+      // Domain HTTPS tunnel & platform hosting gratis (Cloudflare, Vercel, Netlify, Render, Railway, HF Spaces)
       if (
         host.endsWith(".trycloudflare.com") ||
         host.endsWith(".ngrok-free.app") ||
@@ -73,6 +73,8 @@ export function createApp() {
         host.endsWith(".vercel.app") ||
         host.endsWith(".pages.dev") ||
         host.endsWith(".netlify.app") ||
+        host.endsWith(".onrender.com") ||
+        host.endsWith(".railway.app") ||
         host.endsWith(".hf.space")
       ) {
         return true;

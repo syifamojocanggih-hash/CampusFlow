@@ -194,6 +194,7 @@ export const CoachView: React.FC<CoachViewProps> = () => {
   );
   const [inputText, setInputText] = useState<string>("");
   const [isTyping, setIsTyping] = useState<boolean>(false);
+  const [isColdStartNotice, setIsColdStartNotice] = useState<boolean>(false);
   const [sessions, setSessions] = useState<CoachChatSession[]>(() => loadStoredSessions());
   const [activeSessionId, setActiveSessionId] = useState<string>(() => {
     try {
@@ -411,6 +412,17 @@ export const CoachView: React.FC<CoachViewProps> = () => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
+  useEffect(() => {
+    if (!isTyping) {
+      setIsColdStartNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsColdStartNotice(true);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [isTyping]);
+
   const sendMessageToBackendCoach = async (
     promptText: string,
     extraOptions?: { clarificationChoice?: string; movementChoice?: string }
@@ -483,7 +495,28 @@ export const CoachView: React.FC<CoachViewProps> = () => {
           escalationFlag: Boolean(data?.escalationFlag),
         },
       ]);
-    } catch {
+    } catch (err: unknown) {
+      const apiErr = err as Error & { status?: number; code?: string };
+      if (
+        apiErr?.status === 429 ||
+        apiErr?.status === 400 ||
+        apiErr?.code === "RATE_LIMITED" ||
+        apiErr?.code === "VALIDATION_ERROR" ||
+        apiErr?.code === "AI_QUEUE_FULL"
+      ) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `coach-limit-${Date.now()}`,
+            sender: "coach",
+            text:
+              apiErr.message ||
+              "Permintaan AI Coach sedang dibatasi sementara. Coba lagi beberapa saat lagi.",
+          },
+        ]);
+        return;
+      }
+
       let fallbackReply =
         "Aku mendengarkanmu. Bernapaslah perlahan sejenak. Kamu sudah berjuang sebaik mungkin hari ini, dan tidak apa-apa untuk beristirahat sebentar.";
       const lower = promptText.toLowerCase();
@@ -1028,13 +1061,20 @@ export const CoachView: React.FC<CoachViewProps> = () => {
                   );
                 })}
 
-                {/* Typing Indicator */}
+                {/* Typing Indicator (+ pesan cold-start HF Space jika > 3.5 detik) */}
                 {isTyping && (
                   <div className="flex justify-start">
-                    <div className="bg-[#FAF6F0] rounded-2xl px-4 py-3 flex items-center gap-1.5 shadow-2xs">
-                      <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse" />
-                      <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-150" />
-                      <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-300" />
+                    <div className="bg-[#FAF6F0] border border-[#E8DDCF] rounded-2xl px-4 py-3 flex items-center gap-2.5 shadow-2xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse" />
+                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-150" />
+                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-300" />
+                      </div>
+                      {isColdStartNotice && (
+                        <span className="text-xs font-medium text-[#636B60]">
+                          AI sedang bangun (±30 detik), mohon tunggu sebentar...
+                        </span>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1051,11 +1091,17 @@ export const CoachView: React.FC<CoachViewProps> = () => {
             >
               <input
                 type="text"
+                maxLength={500}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder="Ceritakan yang sedang kamu rasakan..."
                 className="flex-1 bg-transparent text-xs sm:text-sm text-[#2F3A2E] placeholder-[#636B60] focus:outline-none"
               />
+              {inputText.length >= 400 && (
+                <span className="text-[10px] font-semibold text-[#636B60] shrink-0">
+                  {inputText.length}/500
+                </span>
+              )}
               <button
                 type="submit"
                 disabled={!inputText.trim() || isTyping}

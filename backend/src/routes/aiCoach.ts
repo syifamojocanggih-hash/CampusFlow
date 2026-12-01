@@ -4,6 +4,12 @@ import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { createRateLimiter } from "../middleware/rateLimit.ts";
+import { aiInferenceQueue } from "../services/aiQueue.ts";
+import {
+  recordAiCallMetric,
+  recordAiQueueRejected,
+  recordAiRateLimited,
+} from "../services/metrics.ts";
 import {
   getDailyActivityAndSedentaryTotals,
   toUtcDateOnly,
@@ -60,12 +66,14 @@ const generateCoachBodySchema = z.object({
 });
 
 export const aiGenerateLimiter = createRateLimiter({
-  windowMs: 60_000,
-  maxRequests: 10,
+  windowMs: 60 * 60_000,
+  maxRequests: 20,
   keyPrefix: "ai-coach-generate",
   keyGenerator: (req) =>
     (req as AuthenticatedRequest).user?.sub || req.ip || req.socket.remoteAddress || "unknown",
-  message: "Terlalu banyak permintaan analisis AI Coach. Tunggu sebentar sebelum mencoba lagi.",
+  onLimitReached: (req) => recordAiRateLimited((req as AuthenticatedRequest).user?.sub),
+  message:
+    "Batas 20 pesan AI Coach per jam untuk akunmu sudah tercapai. Istirahat sejenak atau coba lagi nanti.",
 });
 
 aiCoachRouter.get("/status", requireAuth, async (_req, res) => {
@@ -88,6 +96,7 @@ aiCoachRouter.post(
   requireAuth,
   aiGenerateLimiter,
   async (req: AuthenticatedRequest, res) => {
+  const reqStart = Date.now();
   const userId = req.user!.sub;
   let userNotes: string | null = null;
   let clarificationChoice: string | null = null;
@@ -111,6 +120,13 @@ aiCoachRouter.post(
   const isCrisis = crisisAssessment.level !== "NONE";
 
   if (crisisAssessment.level === "AMBIGUOUS" && !clarificationChoice) {
+    recordAiCallMetric({
+      userId,
+      source: "CRISIS_CLARIFICATION_BYPASS",
+      latencyMs: Date.now() - reqStart,
+      fallbackUsed: false,
+      crisisBypass: true,
+    });
     sendSuccess(
       res,
       {
@@ -374,18 +390,37 @@ aiCoachRouter.post(
     !movementChoice &&
     detectAcademicOrFollowupQuery(userNotes, chatHistory)
   ) {
-    const convReply = await generateFreeformAcademicCoachReply({
-      userNotes,
-      chatHistory,
-      todayTotals: {
-        totalSedentaryHours,
-        totalMvpaMinutes,
-        sleepHours: todayLog ? todayLog.sleepHours : null,
-        pss4TotalScore: todayLog ? todayLog.pss4TotalScore : null,
-      },
-      schedules,
-      userName: userProfile?.name,
+    let convQueueMeta = { queuePosition: 0, queuedWaitMs: 0 };
+    const convReply = await aiInferenceQueue
+      .run(async (qMeta) => {
+        convQueueMeta = { queuePosition: qMeta.queuePosition, queuedWaitMs: qMeta.queuedWaitMs };
+        return generateFreeformAcademicCoachReply({
+          userNotes,
+          chatHistory,
+          todayTotals: {
+            totalSedentaryHours,
+            totalMvpaMinutes,
+            sleepHours: todayLog ? todayLog.sleepHours : null,
+            pss4TotalScore: todayLog ? todayLog.pss4TotalScore : null,
+          },
+          schedules,
+          userName: userProfile?.name,
+        });
+      })
+      .catch((err: any) => {
+        if (err?.code === "AI_QUEUE_FULL") recordAiQueueRejected(userId);
+        throw err;
+      });
+
+    recordAiCallMetric({
+      userId,
+      source: convReply.source,
+      latencyMs: Date.now() - reqStart,
+      queuedWaitMs: convQueueMeta.queuedWaitMs,
+      queuePosition: convQueueMeta.queuePosition,
+      fallbackUsed: convReply.source.includes("FALLBACK"),
     });
+
     sendSuccess(
       res,
       {
@@ -393,14 +428,41 @@ aiCoachRouter.post(
         generationSource: convReply.source,
         model: convReply.model,
         escalationFlag: false,
+        queueInfo: convQueueMeta,
       },
       200
     );
     return;
   }
 
-  const { insight, source, model, escalationFlag } =
-    await generateClinicalWellbeingInsight(telemetryInput, { forcedJenisGerak });
+  let clinicalQueueMeta = { queuePosition: 0, queuedWaitMs: 0 };
+  const runClinical = () =>
+    generateClinicalWellbeingInsight(telemetryInput, { forcedJenisGerak });
+
+  const { insight, source, model, escalationFlag } = isCrisis
+    ? await runClinical()
+    : await aiInferenceQueue
+        .run(async (qMeta) => {
+          clinicalQueueMeta = {
+            queuePosition: qMeta.queuePosition,
+            queuedWaitMs: qMeta.queuedWaitMs,
+          };
+          return runClinical();
+        })
+        .catch((err: any) => {
+          if (err?.code === "AI_QUEUE_FULL") recordAiQueueRejected(userId);
+          throw err;
+        });
+
+  recordAiCallMetric({
+    userId,
+    source,
+    latencyMs: Date.now() - reqStart,
+    queuedWaitMs: clinicalQueueMeta.queuedWaitMs,
+    queuePosition: clinicalQueueMeta.queuePosition,
+    fallbackUsed: source.includes("FALLBACK"),
+    crisisBypass: source === "CRISIS_SAFETY_BYPASS",
+  });
 
   const saved = await prisma.aiCoachingInsight.create({
     data: {

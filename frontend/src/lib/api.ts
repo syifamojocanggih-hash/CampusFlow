@@ -117,7 +117,15 @@ class ApiClient {
 
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData?.error?.message || `API Error: ${res.status}`);
+      const apiErr = new Error(errorData?.error?.message || `API Error: ${res.status}`) as Error & {
+        status?: number;
+        code?: string;
+        details?: Record<string, unknown>;
+      };
+      apiErr.status = res.status;
+      apiErr.code = errorData?.error?.code;
+      apiErr.details = errorData?.error?.details;
+      throw apiErr;
     }
 
     return res.json() as Promise<T>;
