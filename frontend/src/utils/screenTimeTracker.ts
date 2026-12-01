@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 
 const SCREEN_TIME_KEY_PREFIX = "cf_screentime_";
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4000/api/v1";
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
 const OS_IDLE_LIMIT_SECONDS = 180; // 3 menit tanpa interaksi OS = Idle
 
 function getLocalTodayKey(): string {

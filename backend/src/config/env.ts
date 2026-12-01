@@ -23,7 +23,7 @@ for (const p of candidatePaths) {
 import { z } from "zod";
 
 const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(4000),
+  PORT: z.coerce.number().int().positive().default(4100),
   DATABASE_URL: z.string().min(1).default("mysql://root:password@localhost:3306/campusflow"),
   JWT_SECRET: z.string().min(8).default("campusflow_dev_secret_key_change_in_prod"),
   OLLAMA_BASE_URL: z.string().url().default("http://localhost:11434"),
@@ -38,7 +38,7 @@ const envSchema = z.object({
   CORS_ORIGIN: z
     .string()
     .default(
-      "http://localhost:5173,https://localhost:5173,http://localhost:5174,https://localhost:5174,http://127.0.0.1:5174"
+      "http://localhost:5180,https://localhost:5180,http://127.0.0.1:5180,http://localhost:5174,https://localhost:5174"
     ),
 });
 

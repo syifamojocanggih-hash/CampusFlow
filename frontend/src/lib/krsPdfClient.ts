@@ -209,7 +209,7 @@ function resolveBaseUrl(override?: string): string {
     typeof import.meta !== "undefined" && (import.meta as { env?: Record<string, string> }).env
       ? (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL
       : undefined;
-  return (envUrl || "http://localhost:4000/api/v1").replace(/\/$/, "");
+  return (envUrl || "http://localhost:4100/api/v1").replace(/\/$/, "");
 }
 
 /**

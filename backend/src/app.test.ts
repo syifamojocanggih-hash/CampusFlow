@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import path from "node:path";
 import test, { after, before, beforeEach } from "node:test";
 import { createApp } from "./app.ts";
+import { env } from "./config/env.ts";
 import { prisma } from "./lib/prisma.ts";
 import { signAuthToken } from "./middleware/auth.ts";
 import { aiGenerateLimiter } from "./routes/aiCoach.ts";
@@ -14,6 +15,7 @@ import {
 } from "./services/ollamaCoach.ts";
 
 process.env.NODE_ENV = "test";
+env.OLLAMA_BASE_URL = "http://127.0.0.1:19999";
 let server: Server;
 let baseUrl = "";
 const DEMO_USER_ID = "demo-user-test-id";
