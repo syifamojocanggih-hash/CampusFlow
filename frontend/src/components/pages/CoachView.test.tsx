@@ -193,4 +193,56 @@ describe("CoachView", () => {
     expect(screen.getAllByText("Pesan tersimpan untuk uji localStorage").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Istirahat mikro membantu menjaga fokus kuliah/i)).toBeInTheDocument();
   });
+
+  it("menyambungkan tombol aksi rekomendasi jalan sore ke Pedometer HP dan peregangan leher ke Vision AI", async () => {
+    const onNavigateToActivity = vi.fn();
+    const onNavigateToVision = vi.fn();
+    const onNavigateToFocus = vi.fn();
+
+    mockedApi.generateAiCoachInsight
+      .mockResolvedValueOnce({
+        data: {
+          id: "insight-walk",
+          diagnosisSummary: "Coba jalan sore santai 15 menit untuk meredakan penat kuliah.",
+          isotemporalActionPlan: "Jalan sore 15 menit di sekitar kampus.",
+        },
+        meta: { timestamp: new Date().toISOString(), version: "v1.0" },
+      } as never)
+      .mockResolvedValueOnce({
+        data: {
+          id: "insight-neck",
+          diagnosisSummary: "Leher terasa kaku karena menatap layar. Lakukan peregangan leher perlahan.",
+          isotemporalActionPlan: "Peregangan leher samping selama 2 menit.",
+        },
+        meta: { timestamp: new Date().toISOString(), version: "v1.0" },
+      } as never);
+
+    const user = userEvent.setup();
+    render(
+      <CoachView
+        onNavigateToActivity={onNavigateToActivity}
+        onNavigateToVision={onNavigateToVision}
+        onNavigateToFocus={onNavigateToFocus}
+      />
+    );
+
+    const input = screen.getByPlaceholderText("Ceritakan yang sedang kamu rasakan...");
+    await user.type(input, "Aku butuh saran jalan sore");
+    await user.click(screen.getByTitle("Kirim pesan"));
+
+    const pedometerBtn = await screen.findByRole("button", {
+      name: /Buka Pedometer & Aktivitas HP/i,
+    });
+    await user.click(pedometerBtn);
+    expect(onNavigateToActivity).toHaveBeenCalledWith("pedometer");
+
+    await user.type(input, "Leherku pegal habis nugas");
+    await user.click(screen.getByTitle("Kirim pesan"));
+
+    const visionBtn = await screen.findByRole("button", {
+      name: /Mulai Peregangan Leher di Vision AI/i,
+    });
+    await user.click(visionBtn);
+    expect(onNavigateToVision).toHaveBeenCalledWith("NECK_LATERAL_STRETCH");
+  });
 });

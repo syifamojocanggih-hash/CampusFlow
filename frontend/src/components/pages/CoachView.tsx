@@ -20,11 +20,85 @@ import { getZonedDateParts } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { useAutoSleep } from "@/utils/autoSleepTracker";
+import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 
 interface CoachViewProps {
   onNavigateToFocus?: () => void;
   onNavigateToActivity?: (subTab?: "pedometer" | "checkin") => void;
+  onNavigateToVision?: (presetStretch?: ActiveBreakStretchType) => void;
   onStartPanicRelief?: () => void;
+}
+
+export interface CoachActionRoute {
+  target: "activity" | "vision" | "focus";
+  subTab?: "pedometer" | "checkin";
+  presetStretch?: ActiveBreakStretchType;
+  label: string;
+}
+
+/**
+ * Memetakan rekomendasi kegiatan dari AI Coach ke fitur tujuan yang sesuai:
+ * - Jalan/kardio ringan -> Pedometer & Aktivitas HP
+ * - Peregangan leher/bahu/punggung/torso -> VisionGuard Active Break (dengan preset gerakan sesuai)
+ * - Pernapasan/relaksasi/fokus -> Mode Fokus
+ */
+export function inferCoachActionRoute(text: string): CoachActionRoute | null {
+  if (!text || /healing119\.id|hotline\s*119/i.test(text)) {
+    return null;
+  }
+
+  if (
+    /\b(?:jalan\s+(?:santai|cepat|sore|pagi|kaki|keliling|ringan)|naik[\s-]turun\s+tangga|lari\s+ringan|pedometer|langkah)\b/i.test(
+      text
+    )
+  ) {
+    return {
+      target: "activity",
+      subTab: "pedometer",
+      label: "Buka Pedometer & Aktivitas HP",
+    };
+  }
+
+  if (/\b(?:leher|tengkuk|neck|trapezius)\b/i.test(text) && /\b(?:peregangan|regang|stretch|miring|putar|rileks)\b/i.test(text)) {
+    return {
+      target: "vision",
+      presetStretch: "NECK_LATERAL_STRETCH",
+      label: "Mulai Peregangan Leher di Vision AI",
+    };
+  }
+
+  if (/\b(?:bahu|dada|punggung|skapula|belikat|meja|kursi)\b/i.test(text) && /\b(?:peregangan|regang|stretch|buka|tarik)\b/i.test(text)) {
+    return {
+      target: "vision",
+      presetStretch: "CHEST_OPENER_W_STRETCH",
+      label: "Mulai Peregangan Bahu & Dada di Vision AI",
+    };
+  }
+
+  if (/\b(?:samping\s+tubuh|torso|side\s+bend|pinggang)\b/i.test(text)) {
+    return {
+      target: "vision",
+      presetStretch: "SIDE_TRUNK_STRETCH",
+      label: "Mulai Peregangan Samping di Vision AI",
+    };
+  }
+
+  if (/\b(?:peregangan|stretching|stretch|active\s*break|jeda\s*aktif|berdiri\s+dan\s+gerak)\b/i.test(text)) {
+    return {
+      target: "vision",
+      presetStretch: "OVERHEAD_STRETCH",
+      label: "Mulai Active Break di Vision AI",
+    };
+  }
+
+  if (/\b(?:pernapasan|latihan\s+napas|relaksasi|pomodoro|mode\s+fokus|20-20-20|istirahat\s+mata)\b/i.test(text)) {
+    return {
+      target: "focus",
+      label: "Buka Mode Fokus & Relaksasi",
+    };
+  }
+
+  return null;
 }
 
 interface ChatMessage {
@@ -182,7 +256,11 @@ export function resetCoachChatSession(): void {
   }
 }
 
-export const CoachView: React.FC<CoachViewProps> = () => {
+export const CoachView: React.FC<CoachViewProps> = ({
+  onNavigateToFocus,
+  onNavigateToActivity,
+  onNavigateToVision,
+}) => {
   const autoSleep = useAutoSleep();
   const [userName, setUserName] = useState<string>("Mahasiswa");
   const [totalSks, setTotalSks] = useState<number>(0);
@@ -1009,6 +1087,41 @@ export const CoachView: React.FC<CoachViewProps> = () => {
                             </ol>
                           </div>
                         )}
+
+                        {!isUser && !msg.escalationFlag && (() => {
+                          const combinedActionText = [
+                            msg.text,
+                            ...(msg.guidance ?? []),
+                          ].join(" ");
+                          const actionRoute = inferCoachActionRoute(combinedActionText);
+                          if (!actionRoute) return null;
+                          const canNavigate =
+                            (actionRoute.target === "activity" && Boolean(onNavigateToActivity)) ||
+                            (actionRoute.target === "vision" && Boolean(onNavigateToVision)) ||
+                            (actionRoute.target === "focus" && Boolean(onNavigateToFocus));
+                          if (!canNavigate) return null;
+
+                          return (
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (actionRoute.target === "activity") {
+                                    onNavigateToActivity?.(actionRoute.subTab ?? "pedometer");
+                                  } else if (actionRoute.target === "vision") {
+                                    onNavigateToVision?.(actionRoute.presetStretch);
+                                  } else {
+                                    onNavigateToFocus?.();
+                                  }
+                                }}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#2F3A2E] hover:bg-[#3F4E3E] text-white text-xs font-bold transition-all cursor-pointer shadow-2xs"
+                              >
+                                <span>{actionRoute.label}</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })()}
 
                         {!isUser && isLatestCoachMsg && msg.clarificationOptions && msg.clarificationOptions.length > 0 && (
                           <div className="pt-1 flex flex-wrap gap-2">

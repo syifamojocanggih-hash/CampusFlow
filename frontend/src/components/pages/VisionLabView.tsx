@@ -2,9 +2,18 @@ import React, { useState } from "react";
 import { VisionGuard } from "@/components/vision/VisionGuard";
 import { PedometerCard } from "@/components/sensor/PedometerCard";
 import { FlaskConical, CheckCircle2, Code2, Sparkles } from "lucide-react";
+import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 import type { SedentarySessionPayload } from "@/types";
 
-export const VisionLabView: React.FC = () => {
+interface VisionLabViewProps {
+  initialStretch?: ActiveBreakStretchType;
+  autoOpenBreak?: boolean;
+}
+
+export const VisionLabView: React.FC<VisionLabViewProps> = ({
+  initialStretch,
+  autoOpenBreak = false,
+}) => {
   const [lastPayload, setLastPayload] = useState<SedentarySessionPayload | null>(null);
 
   return (
@@ -47,6 +56,9 @@ export const VisionLabView: React.FC = () => {
         </div>
 
         <VisionGuard
+          autoStartCamera={autoOpenBreak}
+          forceBreakLock={autoOpenBreak}
+          initialStretch={initialStretch}
           onSessionComplete={(payload) => {
             console.log("[VisionLab] Sesi Sedentari Selesai:", payload);
             setLastPayload(payload);
@@ -104,7 +116,7 @@ export const VisionLabView: React.FC = () => {
               <li><b className="text-[#2F3A2E]">Posisi Bungkuk:</b> Terdeteksi saat leher turun atau bahu membungkuk ke depan.</li>
               <li><b className="text-[#2F3A2E]">Mata Terlalu Dekat:</b> Terdeteksi saat bahu membesar &ge; 1.28x dari posisi awal (&lt;50 cm).</li>
               <li><b className="text-[#2F3A2E]">Bahu Miring:</b> Terdeteksi saat kemiringan kedua bahu melebihi 12 derajat.</li>
-              <li><b className="text-[#2F3A2E]">Peregangan Tangan:</b> Kedua tangan diangkat lurus di atas hidung &amp; kepala.</li>
+              <li><b className="text-[#2F3A2E]">4 Variasi Peregangan Tubuh Atas:</b> Overhead Arm Stretch, Lateral Neck Stretch (leher samping), Chest Opener W-Stretch (buka dada &amp; bahu), dan Side Trunk Bend (samping tubuh) berbasis RCT Tunwattanapong (2016) &amp; Shariat (2018).</li>
             </ul>
           </div>
 

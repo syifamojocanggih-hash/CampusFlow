@@ -21,6 +21,7 @@ import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { autoSleepTracker } from "@/utils/autoSleepTracker";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
 import { api } from "@/lib/api";
+import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 import { Lock, Play, ShieldAlert, Square, Timer } from "lucide-react";
 import type { TabKey, UserProfileDTO } from "@/types";
 
@@ -34,6 +35,11 @@ export function App() {
     return !existingToken || existingToken.startsWith("mock-jwt-");
   });
   const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
+  const [activitySubTab, setActivitySubTab] = useState<"pedometer" | "checkin">("pedometer");
+  const [visionPresetStretch, setVisionPresetStretch] = useState<ActiveBreakStretchType | undefined>(
+    undefined
+  );
+  const [visionAutoOpenBreak, setVisionAutoOpenBreak] = useState(false);
   const [isPanicReliefActive, setIsPanicReliefActive] = useState(false);
   const [user, setUser] = useState<UserProfileDTO | null>(() => {
     const saved = localStorage.getItem("cf_user_profile");
@@ -106,6 +112,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setIsPanicReliefActive(false);
+          setVisionAutoOpenBreak(false);
           setActiveTab(tab);
         }}
         userName={userName}
@@ -255,13 +262,30 @@ export function App() {
                 />
               )}
               {activeTab === "focus" && <FocusView />}
-              {activeTab === "vision-lab" && <VisionLabView />}
-              {activeTab === "activity" && <ActivityView />}
+              {activeTab === "vision-lab" && (
+                <VisionLabView
+                  initialStretch={visionPresetStretch}
+                  autoOpenBreak={visionAutoOpenBreak}
+                />
+              )}
+              {activeTab === "activity" && <ActivityView defaultSubTab={activitySubTab} />}
               {activeTab === "checkin" && <ActivityView defaultSubTab="checkin" />}
               {activeTab === "coach" && (
                 <CoachView
-                  onNavigateToFocus={() => setActiveTab("focus")}
-                  onNavigateToActivity={() => setActiveTab("activity")}
+                  onNavigateToFocus={() => {
+                    setVisionAutoOpenBreak(false);
+                    setActiveTab("focus");
+                  }}
+                  onNavigateToActivity={(subTab) => {
+                    setVisionAutoOpenBreak(false);
+                    setActivitySubTab(subTab ?? "pedometer");
+                    setActiveTab("activity");
+                  }}
+                  onNavigateToVision={(presetStretch) => {
+                    setVisionPresetStretch(presetStretch ?? "OVERHEAD_STRETCH");
+                    setVisionAutoOpenBreak(true);
+                    setActiveTab("vision-lab");
+                  }}
                   onStartPanicRelief={() => setIsPanicReliefActive(true)}
                 />
               )}
@@ -286,6 +310,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setIsPanicReliefActive(false);
+          setVisionAutoOpenBreak(false);
           setActiveTab(tab);
         }}
         userName={userName}

@@ -25,14 +25,17 @@ import {
 } from "lucide-react";
 import { sound } from "@/utils/audioFeedback";
 import {
+  ACTIVE_BREAK_STRETCH_PROTOCOLS,
   BaselineCalibrator,
   PostureEmaSmoother,
   evaluatePostureFrame,
+  isStretchPoseValid,
   loadBaselineFromStorage,
   clearBaselineFromStorage,
   estimateMonitorDistanceCm,
   calculatePostureHealthScore,
   selectPrimaryUserPose,
+  type ActiveBreakStretchType,
   type TrackedPersonAnchor,
   type NormalizedLandmark,
   type PostureEvaluationResult,
@@ -84,6 +87,7 @@ interface VisionGuardProps {
   forceBreakLock?: boolean;
   lockReason?: string;
   isStrictOsLock?: boolean;
+  initialStretch?: ActiveBreakStretchType;
 }
 
 const DEFAULT_BREAK_BASELINE: PostureBaseline = {
@@ -118,6 +122,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   forceBreakLock = false,
   lockReason,
   isStrictOsLock: _isStrictOsLock = false,
+  initialStretch,
 }) => {
   const osLockState = useOsScreenLock();
   // DOM References
@@ -186,6 +191,26 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   const sessionStartTimeRef = useRef<Date | null>(null);
 
   // Anti-Cheat Active Break Modal
+  const [selectedStretch, setSelectedStretch] = useState<ActiveBreakStretchType>(
+    initialStretch ?? "OVERHEAD_STRETCH"
+  );
+  const selectedStretchRef = useRef<ActiveBreakStretchType>(initialStretch ?? "OVERHEAD_STRETCH");
+  useEffect(() => {
+    if (initialStretch) {
+      setSelectedStretch(initialStretch);
+      selectedStretchRef.current = initialStretch;
+    }
+  }, [initialStretch]);
+  useEffect(() => {
+    selectedStretchRef.current = selectedStretch;
+    repHoldRef.current = 0;
+    setCurrentRepHoldSeconds(0);
+  }, [selectedStretch]);
+
+  const activeStretchProtocol =
+    ACTIVE_BREAK_STRETCH_PROTOCOLS.find((p) => p.id === selectedStretch) ??
+    ACTIVE_BREAK_STRETCH_PROTOCOLS[0];
+
   const [isBreakLocked, setIsBreakLocked] = useState<boolean>(
     () => Boolean(forceBreakLock || osScreenLock.getState().isLocked)
   );
@@ -662,7 +687,10 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
                 // Determine overlay color
                 let skeletonColor = "#2563EB"; // Upright Blue
-                if (isBreakLockedRef.current && finalEval.isOverheadStretchValid) {
+                if (
+                  isBreakLockedRef.current &&
+                  isStretchPoseValid(finalEval, selectedStretchRef.current)
+                ) {
                   skeletonColor = "#22C55E"; // Active Break Green
                 } else if (
                   baselineRef.current &&
@@ -694,6 +722,9 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                 isTooClose: false,
                 isLeaningAsymmetric: false,
                 isOverheadStretchValid: false,
+                isNeckStretchValid: false,
+                isChestOpenerValid: false,
+                isSideTrunkStretchValid: false,
                 isStandingUp: false,
                 metrics: { neckRatio: 1, depthRatio: 1, shoulderTiltDeg: 0 },
               };
@@ -853,8 +884,8 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
       const ps = postureStateRef.current;
       if (!ps) return;
 
-      // Option A: Overhead Arm Stretch hold (primary verification procedure)
-      if (ps.isOverheadStretchValid) {
+      // Option A: Selected Upper-Body Stretch hold (primary verification procedure)
+      if (isStretchPoseValid(ps, selectedStretchRef.current)) {
         setIsHoldingStretch(true);
         const nextHold = Number((repHoldRef.current + 0.1).toFixed(1));
         if (nextHold >= targetHoldSeconds) {
@@ -949,7 +980,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     api.verifyActiveBreak({
       durationMins: demoMode ? 1 : 2,
       poseVerified: true,
-      poseType: "OVERHEAD_STRETCH",
+      poseType: selectedStretchRef.current,
     }).catch((err) => console.warn("[VisionGuard] Error verifying active break:", err));
 
     try {
@@ -1451,11 +1482,32 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                     <span className="w-4 h-4 rounded-full border-2 border-[#243B2E] flex items-center justify-center shrink-0">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#243B2E]" />
                     </span>
-                    <span>Prosedur: Overhead Arm Stretch</span>
+                    <span>Prosedur: {activeStretchProtocol.label}</span>
                   </span>
                   <span className="text-[#46594A] font-bold font-mono">
                     {breakRepsCompleted} / {targetReps} Selesai
                   </span>
+                </div>
+
+                {/* Variasi Gerakan Peregangan Tubuh Bagian Atas (MediaPipe Pose) */}
+                <div className="flex flex-wrap gap-1.5">
+                  {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((protocol) => {
+                    const active = protocol.id === selectedStretch;
+                    return (
+                      <button
+                        key={protocol.id}
+                        type="button"
+                        onClick={() => setSelectedStretch(protocol.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                          active
+                            ? "bg-[#243B2E] text-white border-[#243B2E]"
+                            : "bg-white text-[#2F3A2E] border-[#DDD2C3] hover:bg-[#EFE8DC]"
+                        }`}
+                      >
+                        {protocol.shortLabel}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -1515,10 +1567,13 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                     </div>
                     <p className={`text-[11px] leading-snug ${isHoldingStretch ? "text-[#2B6638] font-bold" : "text-[#526053] font-medium"}`}>
                       {isHoldingStretch
-                        ? "✓ Bagus! Tahan posisi tangan di atas..."
+                        ? `✓ ${activeStretchProtocol.holdingCue}`
                         : postureState?.isPresent
-                        ? "Angkat kedua tangan lurus ke atas kepala"
+                        ? activeStretchProtocol.instruction
                         : "Posisikan wajah & bahu Anda di depan kamera"}
+                    </p>
+                    <p className="text-[10px] text-[#6B766C] leading-snug">
+                      Target: {activeStretchProtocol.targetArea} · Ref: {activeStretchProtocol.citation}
                     </p>
                   </div>
                 </div>

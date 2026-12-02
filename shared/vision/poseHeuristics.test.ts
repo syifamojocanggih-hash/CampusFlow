@@ -107,6 +107,37 @@ test("evaluatePostureFrame mendeteksi tegak, membungkuk, terlalu dekat, miring, 
   });
   assert.equal(evaluatePostureFrame(stretch, baseline).isOverheadStretchValid, true);
 
+  // Lateral Neck Stretch valid (telinga miring >= 15 deg, bahu tetap sejajar)
+  const neckStretch = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_EAR]: { x: 0.44, y: 0.25 },
+    [POSE_LANDMARK_INDICES.RIGHT_EAR]: { x: 0.56, y: 0.33 },
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: 0.38, y: 0.52 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.62, y: 0.52 },
+  });
+  assert.equal(evaluatePostureFrame(neckStretch, baseline).isNeckStretchValid, true);
+
+  // Chest Opener W-Stretch valid (lengan terbuka lebar membentuk W)
+  const chestOpener = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: 0.38, y: 0.52 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.62, y: 0.52 },
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.24, y: 0.55 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.76, y: 0.55 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.2, y: 0.38 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.8, y: 0.38 },
+  });
+  assert.equal(evaluatePostureFrame(chestOpener, baseline).isChestOpenerValid, true);
+
+  // Side Trunk Bend valid (1 tangan terangkat lurus di atas hidung + bahu miring >= 8 deg)
+  const sideTrunk = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: 0.38, y: 0.47 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.62, y: 0.55 },
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.39, y: 0.32 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.41, y: 0.16 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.64, y: 0.68 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.65, y: 0.8 },
+  });
+  assert.equal(evaluatePostureFrame(sideTrunk, baseline).isSideTrunkStretchValid, true);
+
   // Berdiri dari kursi (bahu naik > 0.20)
   const standing = makePoseLandmarks({
     [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { y: 0.25 },

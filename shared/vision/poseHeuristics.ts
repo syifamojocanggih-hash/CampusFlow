@@ -18,12 +18,79 @@ export interface PostureMetrics {
   shoulderTiltDeg: number;
 }
 
+export type ActiveBreakStretchType =
+  | "OVERHEAD_STRETCH"
+  | "NECK_LATERAL_STRETCH"
+  | "CHEST_OPENER_W_STRETCH"
+  | "SIDE_TRUNK_STRETCH";
+
+export interface StretchProtocolMeta {
+  id: ActiveBreakStretchType;
+  label: string;
+  shortLabel: string;
+  targetArea: string;
+  instruction: string;
+  holdingCue: string;
+  citation: string;
+  doi: string;
+}
+
+/**
+ * Protokol peregangan tubuh bagian atas berbasis studi RCT & systematic review terverifikasi
+ * (Tunwattanapong et al. 2016; Shariat et al. 2018; Radwan et al. 2022).
+ */
+export const ACTIVE_BREAK_STRETCH_PROTOCOLS: readonly StretchProtocolMeta[] = [
+  {
+    id: "OVERHEAD_STRETCH",
+    label: "Overhead Arm Stretch",
+    shortLabel: "Tangan ke Atas",
+    targetArea: "Punggung atas, bahu, & dekompresi tulang belakang",
+    instruction: "Angkat kedua tangan lurus ke atas kepala sejajar telinga",
+    holdingCue: "Bagus! Tahan kedua tangan lurus di atas...",
+    citation: "Shariat et al. (2018), Braz. J. Phys. Ther.",
+    doi: "10.1016/j.bjpt.2017.09.003",
+  },
+  {
+    id: "NECK_LATERAL_STRETCH",
+    label: "Lateral Neck Stretch",
+    shortLabel: "Leher Samping",
+    targetArea: "Otot upper trapezius & ketegangan leher akibat layar",
+    instruction: "Miringkan kepala perlahan ke kiri atau kanan sambil jaga bahu tetap rileks sejajar",
+    holdingCue: "Bagus! Tahan miring leher perlahan tanpa mengangkat bahu...",
+    citation: "Tunwattanapong et al. (2016), Clin. Rehabil.",
+    doi: "10.1177/0269215515575747",
+  },
+  {
+    id: "CHEST_OPENER_W_STRETCH",
+    label: "Chest Opener (W-Stretch)",
+    shortLabel: "Buka Dada & Bahu",
+    targetArea: "Otot dada (pektoralis) & retraksi bahu anti-membungkuk",
+    instruction: "Buka kedua lengan lebar ke samping membentuk huruf W (siku sejajar bahu, tangan terangkat)",
+    holdingCue: "Bagus! Rasakan dada terbuka & tulang belikat tertarik ke belakang...",
+    citation: "Tunwattanapong et al. (2016); Shariat et al. (2018)",
+    doi: "10.1177/0269215515575747",
+  },
+  {
+    id: "SIDE_TRUNK_STRETCH",
+    label: "Side Trunk Bend",
+    shortLabel: "Samping Tubuh",
+    targetArea: "Sisi punggung atas, latissimus, & kelenturan torso",
+    instruction: "Angkat satu tangan lurus ke atas kepala lalu miringkan tubuh perlahan ke sisi berlawanan",
+    holdingCue: "Bagus! Tahan regangan sisi tubuh dengan napas teratur...",
+    citation: "Tunwattanapong et al. (2016); Radwan et al. (2022)",
+    doi: "10.1080/23311916.2022.2026206",
+  },
+] as const;
+
 export interface PostureEvaluationResult {
   isPresent: boolean;
   isSlouching: boolean;
   isTooClose: boolean;
   isLeaningAsymmetric: boolean;
   isOverheadStretchValid: boolean;
+  isNeckStretchValid: boolean;
+  isChestOpenerValid: boolean;
+  isSideTrunkStretchValid: boolean;
   isStandingUp: boolean;
   metrics: PostureMetrics;
 }
@@ -52,6 +119,13 @@ export const VISION_THRESHOLDS = {
   TOO_CLOSE_DEPTH_RATIO: 1.28,
   ASYMMETRIC_TILT_DEG: 12.0,
   OVERHEAD_ELBOW_MIN_DEG: 140,
+  NECK_LATERAL_TILT_MIN_DEG: 15.0,
+  NECK_MAX_SHOULDER_TILT_DEG: 14.0,
+  CHEST_OPENER_MIN_WRIST_SPAN_RATIO: 1.35,
+  CHEST_OPENER_ELBOW_MIN_DEG: 55,
+  CHEST_OPENER_ELBOW_MAX_DEG: 145,
+  SIDE_TRUNK_MIN_SHOULDER_TILT_DEG: 8.0,
+  SIDE_TRUNK_ELBOW_MIN_DEG: 115,
   STAND_UP_SHOULDER_DELTA_Y: 0.2,
   EMA_ALPHA: 0.25,
   EAR_BLINK_THRESHOLD: 0.21,
@@ -147,6 +221,9 @@ export function evaluatePostureFrame(
       isTooClose: false,
       isLeaningAsymmetric: false,
       isOverheadStretchValid: false,
+      isNeckStretchValid: false,
+      isChestOpenerValid: false,
+      isSideTrunkStretchValid: false,
       isStandingUp: true,
       metrics: { neckRatio: 1, depthRatio: 1, shoulderTiltDeg: 0 },
     };
@@ -178,6 +255,35 @@ export function evaluatePostureFrame(
     leftElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG &&
     rightElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG;
 
+  const earTiltDeg =
+    (Math.atan2(Math.abs(leftEar.y - rightEar.y), Math.max(0.01, Math.abs(leftEar.x - rightEar.x))) *
+      180) /
+    Math.PI;
+  const isNeckStretchValid =
+    earTiltDeg >= VISION_THRESHOLDS.NECK_LATERAL_TILT_MIN_DEG &&
+    shoulderTiltDeg <= VISION_THRESHOLDS.NECK_MAX_SHOULDER_TILT_DEG;
+
+  const wristSpan = hasArms ? Math.abs(leftWrist.x - rightWrist.x) : 0;
+  const isChestOpenerValid =
+    hasArms &&
+    wristSpan >= currShoulderWidth * VISION_THRESHOLDS.CHEST_OPENER_MIN_WRIST_SPAN_RATIO &&
+    leftElb.y <= leftSh.y + 0.16 &&
+    rightElb.y <= rightSh.y + 0.16 &&
+    leftWrist.y < leftElb.y - 0.02 &&
+    rightWrist.y < rightElb.y - 0.02 &&
+    leftElbowAngle >= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MIN_DEG &&
+    leftElbowAngle <= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MAX_DEG &&
+    rightElbowAngle >= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MIN_DEG &&
+    rightElbowAngle <= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MAX_DEG;
+
+  const leftArmRaised =
+    hasArms && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+  const rightArmRaised =
+    hasArms && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+  const isSideTrunkStretchValid =
+    leftArmRaised !== rightArmRaised &&
+    shoulderTiltDeg >= VISION_THRESHOLDS.SIDE_TRUNK_MIN_SHOULDER_TILT_DEG;
+
   const isStandingUp =
     currShoulderY < baseline.shoulderY - VISION_THRESHOLDS.STAND_UP_SHOULDER_DELTA_Y;
 
@@ -187,6 +293,9 @@ export function evaluatePostureFrame(
     isTooClose,
     isLeaningAsymmetric,
     isOverheadStretchValid,
+    isNeckStretchValid,
+    isChestOpenerValid,
+    isSideTrunkStretchValid,
     isStandingUp,
     metrics: {
       neckRatio: Number(neckRatio.toFixed(2)),
@@ -194,6 +303,24 @@ export function evaluatePostureFrame(
       shoulderTiltDeg: Number(shoulderTiltDeg.toFixed(1)),
     },
   };
+}
+
+/** Mengecek apakah pose pada frame saat ini memenuhi prosedur peregangan tertentu. */
+export function isStretchPoseValid(
+  evalResult: PostureEvaluationResult | null | undefined,
+  stretchType: ActiveBreakStretchType
+): boolean {
+  if (!evalResult || !evalResult.isPresent) return false;
+  switch (stretchType) {
+    case "OVERHEAD_STRETCH":
+      return evalResult.isOverheadStretchValid;
+    case "NECK_LATERAL_STRETCH":
+      return evalResult.isNeckStretchValid;
+    case "CHEST_OPENER_W_STRETCH":
+      return evalResult.isChestOpenerValid;
+    case "SIDE_TRUNK_STRETCH":
+      return evalResult.isSideTrunkStretchValid;
+  }
 }
 
 /** Menghitung Eye Aspect Ratio (EAR) dari 478 FaceMesh landmarks untuk deteksi kelelahan mata. */

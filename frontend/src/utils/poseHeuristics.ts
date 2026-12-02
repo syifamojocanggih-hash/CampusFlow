@@ -4,6 +4,19 @@
  */
 
 import type { PostureBaseline } from "@/types";
+import {
+  ACTIVE_BREAK_STRETCH_PROTOCOLS,
+  isStretchPoseValid,
+  type ActiveBreakStretchType,
+  type StretchProtocolMeta,
+} from "../../../shared/vision/poseHeuristics.ts";
+
+export {
+  ACTIVE_BREAK_STRETCH_PROTOCOLS,
+  isStretchPoseValid,
+  type ActiveBreakStretchType,
+  type StretchProtocolMeta,
+};
 
 export interface NormalizedLandmark {
   x: number;
@@ -24,6 +37,9 @@ export interface PostureEvaluationResult {
   isTooClose: boolean;
   isLeaningAsymmetric: boolean;
   isOverheadStretchValid: boolean;
+  isNeckStretchValid: boolean;
+  isChestOpenerValid: boolean;
+  isSideTrunkStretchValid: boolean;
   isStandingUp: boolean;
   metrics: PostureMetrics;
   rawMetrics?: {
@@ -55,6 +71,13 @@ export const VISION_THRESHOLDS = {
   TOO_CLOSE_DEPTH_RATIO: 1.28,
   ASYMMETRIC_TILT_DEG: 12.0,
   OVERHEAD_ELBOW_MIN_DEG: 120,
+  NECK_LATERAL_TILT_MIN_DEG: 15.0,
+  NECK_MAX_SHOULDER_TILT_DEG: 14.0,
+  CHEST_OPENER_MIN_WRIST_SPAN_RATIO: 1.35,
+  CHEST_OPENER_ELBOW_MIN_DEG: 55,
+  CHEST_OPENER_ELBOW_MAX_DEG: 145,
+  SIDE_TRUNK_MIN_SHOULDER_TILT_DEG: 8.0,
+  SIDE_TRUNK_ELBOW_MIN_DEG: 115,
   STAND_UP_SHOULDER_DELTA_Y: 0.2,
   ABSENT_VISIBILITY_THRESHOLD: 0.25,
   EMA_ALPHA: 0.25,
@@ -360,6 +383,9 @@ export function evaluatePostureFrame(
       isTooClose: false,
       isLeaningAsymmetric: false,
       isOverheadStretchValid: false,
+      isNeckStretchValid: false,
+      isChestOpenerValid: false,
+      isSideTrunkStretchValid: false,
       isStandingUp: true || isStandingUpByVisibility,
       metrics: { neckRatio: 1, depthRatio: 1, shoulderTiltDeg: 0 },
     };
@@ -414,7 +440,39 @@ export function evaluatePostureFrame(
     leftElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG &&
     rightElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG;
 
-  // Active Break Pose 2: Standing Up
+  // Active Break Pose 2: Lateral Neck Stretch (Upper Trapezius — Tunwattanapong et al., 2016)
+  const earTiltDeg =
+    (Math.atan2(Math.abs(leftEar.y - rightEar.y), Math.max(0.01, Math.abs(leftEar.x - rightEar.x))) *
+      180) /
+    Math.PI;
+  const isNeckStretchValid =
+    earTiltDeg >= VISION_THRESHOLDS.NECK_LATERAL_TILT_MIN_DEG &&
+    shoulderTiltDeg <= VISION_THRESHOLDS.NECK_MAX_SHOULDER_TILT_DEG;
+
+  // Active Break Pose 3: Chest Opener / W-Stretch (Scapular Retraction — Tunwattanapong 2016; Shariat 2018)
+  const wristSpan = hasArms ? Math.abs(leftWrist.x - rightWrist.x) : 0;
+  const isChestOpenerValid =
+    hasArms &&
+    wristSpan >= currShoulderWidth * VISION_THRESHOLDS.CHEST_OPENER_MIN_WRIST_SPAN_RATIO &&
+    leftElb.y <= leftSh.y + 0.16 &&
+    rightElb.y <= rightSh.y + 0.16 &&
+    leftWrist.y < leftElb.y - 0.02 &&
+    rightWrist.y < rightElb.y - 0.02 &&
+    leftElbowAngle >= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MIN_DEG &&
+    leftElbowAngle <= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MAX_DEG &&
+    rightElbowAngle >= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MIN_DEG &&
+    rightElbowAngle <= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MAX_DEG;
+
+  // Active Break Pose 4: Side Trunk Bend (Lateral Torso Stretch — Tunwattanapong 2016; Radwan 2022)
+  const leftArmRaised =
+    hasArms && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+  const rightArmRaised =
+    hasArms && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+  const isSideTrunkStretchValid =
+    leftArmRaised !== rightArmRaised &&
+    shoulderTiltDeg >= VISION_THRESHOLDS.SIDE_TRUNK_MIN_SHOULDER_TILT_DEG;
+
+  // Active Break Option B: Standing Up
   const isStandingUp =
     currShoulderY < baseline.shoulderY - VISION_THRESHOLDS.STAND_UP_SHOULDER_DELTA_Y ||
     isStandingUpByVisibility;
@@ -425,6 +483,9 @@ export function evaluatePostureFrame(
     isTooClose,
     isLeaningAsymmetric,
     isOverheadStretchValid,
+    isNeckStretchValid,
+    isChestOpenerValid,
+    isSideTrunkStretchValid,
     isStandingUp,
     metrics: {
       neckRatio: Number(neckRatio.toFixed(2)),
