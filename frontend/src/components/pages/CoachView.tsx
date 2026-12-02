@@ -22,9 +22,15 @@ import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { useAutoSleep } from "@/utils/autoSleepTracker";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 
+export interface CoachGuidancePayload {
+  title: string;
+  summary: string;
+  steps: string[];
+}
+
 interface CoachViewProps {
   onNavigateToFocus?: () => void;
-  onNavigateToActivity?: (subTab?: "pedometer" | "checkin") => void;
+  onNavigateToActivity?: (subTab?: "pedometer" | "checkin", guidance?: CoachGuidancePayload) => void;
   onNavigateToVision?: (presetStretch?: ActiveBreakStretchType) => void;
   onStartPanicRelief?: () => void;
 }
@@ -510,7 +516,15 @@ export const CoachView: React.FC<CoachViewProps> = ({
     if (isTyping) return;
     setInputText("");
 
-    const recentHistory = messages.slice(-6).map((m) => ({
+    // Jika pesan dikirim dari layar default (!isFullChatMode) saat sesi sebelumnya masih ada,
+    // mulai sesi obrolan baru agar tidak menumpuk ke riwayat obrolan lama.
+    const startingFreshSession = !isFullChatMode && messages.length > 0;
+    if (startingFreshSession) {
+      setActiveSessionId(createSessionId());
+    }
+
+    const baseMessages = startingFreshSession ? [] : messages;
+    const recentHistory = baseMessages.slice(-6).map((m) => ({
       role: m.sender === "coach" ? ("assistant" as const) : ("user" as const),
       text: m.text,
     }));
@@ -521,7 +535,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
       text: promptText,
     };
 
-    setMessages((prev) => [...prev, newMsg]);
+    setMessages(startingFreshSession ? [newMsg] : (prev) => [...prev, newMsg]);
     setIsFullChatMode(true);
     setIsTyping(true);
 
@@ -1101,13 +1115,45 @@ export const CoachView: React.FC<CoachViewProps> = ({
                             (actionRoute.target === "focus" && Boolean(onNavigateToFocus));
                           if (!canNavigate) return null;
 
+                          const buildActivityGuidance = (): CoachGuidancePayload => {
+                            const extractedSteps =
+                              msg.guidance && msg.guidance.length > 0
+                                ? msg.guidance
+                                : msg.text
+                                    .split(/\n+/)
+                                    .map((line) => line.trim())
+                                    .filter((line) => /^\d+\.\s+/.test(line))
+                                    .map((line) => line.replace(/^\d+\.\s+/, "").trim());
+
+                            const fallbackSteps = [
+                              "Tekan tombol 'Aktifkan sensor HP' di bawah lalu simpan ponsel di saku atau pegang sambil berjalan.",
+                              "Mulai dengan jalan santai 2–3 menit sebagai pemanasan, lalu lanjutkan dengan tempo stabil 10–15 menit.",
+                              "Akhiri dengan pendinginan 2 menit dan minum air putih agar pemulihan optimal.",
+                            ];
+
+                            const firstLine =
+                              msg.text
+                                .split(/\n+/)
+                                .map((l) => l.trim())
+                                .find((l) => l && !/^\d+\.\s+/.test(l)) ?? actionRoute.label;
+
+                            return {
+                              title: firstLine.length > 80 ? `${firstLine.slice(0, 80)}...` : firstLine,
+                              summary: "Ikuti langkah rekomendasi AI Coach sambil menyalakan sensor langkah di bawah.",
+                              steps: extractedSteps.length > 0 ? extractedSteps : fallbackSteps,
+                            };
+                          };
+
                           return (
                             <div className="pt-1">
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (actionRoute.target === "activity") {
-                                    onNavigateToActivity?.(actionRoute.subTab ?? "pedometer");
+                                    onNavigateToActivity?.(
+                                      actionRoute.subTab ?? "pedometer",
+                                      buildActivityGuidance()
+                                    );
                                   } else if (actionRoute.target === "vision") {
                                     onNavigateToVision?.(actionRoute.presetStretch);
                                   } else {

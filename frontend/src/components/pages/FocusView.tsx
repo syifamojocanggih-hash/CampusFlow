@@ -54,13 +54,102 @@ function loadSavedFocusTasks(): FocusTask[] {
   return [];
 }
 
+interface PersistedFocusTimer {
+  sessionDurationMins: number;
+  isRunning: boolean;
+  targetEndTimeMs: number | null;
+  pausedRemainingSeconds: number;
+  startedAtIso: string | null;
+}
+
+function getFocusTimerStorageKey(): string {
+  try {
+    const raw = localStorage.getItem("cf_user_profile");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { id?: string };
+      if (parsed?.id) return `cf_focus_timer_${parsed.id}`;
+    }
+  } catch {
+    // ignore
+  }
+  return "cf_focus_timer_default";
+}
+
+function loadSavedFocusTimer(): {
+  sessionDurationMins: number;
+  secondsRemaining: number;
+  isTimerRunning: boolean;
+  targetEndTimeMs: number | null;
+  startedAt: Date | null;
+} {
+  try {
+    const raw = localStorage.getItem(getFocusTimerStorageKey());
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedFocusTimer>;
+      const durationMins =
+        typeof parsed.sessionDurationMins === "number" && parsed.sessionDurationMins > 0
+          ? parsed.sessionDurationMins
+          : 25;
+      const defaultSecs = Math.max(1, Math.round(durationMins * 60));
+
+      if (parsed.isRunning && typeof parsed.targetEndTimeMs === "number") {
+        const remaining = Math.max(0, Math.ceil((parsed.targetEndTimeMs - Date.now()) / 1000));
+        return {
+          sessionDurationMins: durationMins,
+          secondsRemaining: remaining,
+          isTimerRunning: true,
+          targetEndTimeMs: parsed.targetEndTimeMs,
+          startedAt: parsed.startedAtIso ? new Date(parsed.startedAtIso) : new Date(),
+        };
+      }
+
+      const pausedSecs =
+        typeof parsed.pausedRemainingSeconds === "number" && parsed.pausedRemainingSeconds >= 0
+          ? Math.min(defaultSecs, Math.round(parsed.pausedRemainingSeconds))
+          : defaultSecs;
+      return {
+        sessionDurationMins: durationMins,
+        secondsRemaining: pausedSecs,
+        isTimerRunning: false,
+        targetEndTimeMs: null,
+        startedAt: parsed.startedAtIso ? new Date(parsed.startedAtIso) : null,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    sessionDurationMins: 25,
+    secondsRemaining: 25 * 60,
+    isTimerRunning: false,
+    targetEndTimeMs: null,
+    startedAt: null,
+  };
+}
+
+function saveFocusTimer(state: PersistedFocusTimer): void {
+  try {
+    localStorage.setItem(getFocusTimerStorageKey(), JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
+
 export const FocusView: React.FC = () => {
   const osLock = useOsScreenLock();
-  // Focus Timer States (Clean default: 25:00 paused)
-  const [sessionDurationMins, setSessionDurationMins] = useState<number>(25);
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(25 * 60);
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
-  const sessionStartRef = useRef<Date | null>(null);
+  const initialTimerRef = useRef(loadSavedFocusTimer());
+  // Focus Timer States (Persist lintas pindah halaman / refresh via wall-clock targetEndTimeMs)
+  const [sessionDurationMins, setSessionDurationMins] = useState<number>(
+    initialTimerRef.current.sessionDurationMins
+  );
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(
+    initialTimerRef.current.secondsRemaining
+  );
+  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(
+    initialTimerRef.current.isTimerRunning
+  );
+  const targetEndTimeRef = useRef<number | null>(initialTimerRef.current.targetEndTimeMs);
+  const sessionStartRef = useRef<Date | null>(initialTimerRef.current.startedAt);
 
   useEffect(() => {
     if (osLock.isLocked) {
@@ -127,22 +216,46 @@ export const FocusView: React.FC = () => {
   const noiseSourceRef = useRef<AudioNode | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
 
-  // Timer Tick Loop
+  // Timer Tick Loop (berbasis wall-clock targetEndTimeMs agar akurat meski pindah halaman/tab)
   useEffect(() => {
     if (!isTimerRunning) return;
 
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
+    if (targetEndTimeRef.current === null) {
+      targetEndTimeRef.current = Date.now() + secondsRemaining * 1000;
+      saveFocusTimer({
+        sessionDurationMins,
+        isRunning: true,
+        targetEndTimeMs: targetEndTimeRef.current,
+        pausedRemainingSeconds: secondsRemaining,
+        startedAtIso: (sessionStartRef.current ?? new Date()).toISOString(),
+      });
+    }
+
+    const syncTick = () => {
+      if (targetEndTimeRef.current === null) return;
+      const remaining = Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000));
+      setSecondsRemaining(remaining);
+    };
+
+    syncTick();
+    const timer = setInterval(syncTick, 500);
 
     return () => clearInterval(timer);
-  }, [isTimerRunning]);
+  }, [isTimerRunning, sessionDurationMins]);
 
   // Handle timer completion outside state updater to prevent React StrictMode double-firing
   useEffect(() => {
     if (!isTimerRunning || secondsRemaining > 0) return;
 
     setIsTimerRunning(false);
+    targetEndTimeRef.current = null;
+    saveFocusTimer({
+      sessionDurationMins,
+      isRunning: false,
+      targetEndTimeMs: null,
+      pausedRemainingSeconds: Math.max(1, Math.round(sessionDurationMins * 60)),
+      startedAtIso: null,
+    });
 
     const endTime = new Date();
     const startTime =
@@ -338,15 +451,34 @@ export const FocusView: React.FC = () => {
 
   const handleSelectPreset = (mins: number) => {
     setIsTimerRunning(false);
+    targetEndTimeRef.current = null;
+    sessionStartRef.current = null;
     setSessionDurationMins(mins);
     const totalSecs = Math.max(1, Math.round(mins * 60));
     setSecondsRemaining(totalSecs);
+    saveFocusTimer({
+      sessionDurationMins: mins,
+      isRunning: false,
+      targetEndTimeMs: null,
+      pausedRemainingSeconds: totalSecs,
+      startedAtIso: null,
+    });
     void osScreenLock.disarmTimer();
   };
 
   const handleResetTimer = () => {
     setIsTimerRunning(false);
-    setSecondsRemaining(Math.max(1, Math.round(sessionDurationMins * 60)));
+    targetEndTimeRef.current = null;
+    sessionStartRef.current = null;
+    const totalSecs = Math.max(1, Math.round(sessionDurationMins * 60));
+    setSecondsRemaining(totalSecs);
+    saveFocusTimer({
+      sessionDurationMins,
+      isRunning: false,
+      targetEndTimeMs: null,
+      pausedRemainingSeconds: totalSecs,
+      startedAtIso: null,
+    });
     void osScreenLock.disarmTimer();
   };
 
@@ -536,9 +668,20 @@ export const FocusView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  const startedAt = new Date();
+                  const endMs = Date.now() + 15_000;
+                  sessionStartRef.current = startedAt;
+                  targetEndTimeRef.current = endMs;
                   setSessionDurationMins(0.25);
                   setSecondsRemaining(15);
                   setIsTimerRunning(true);
+                  saveFocusTimer({
+                    sessionDurationMins: 0.25,
+                    isRunning: true,
+                    targetEndTimeMs: endMs,
+                    pausedRemainingSeconds: 15,
+                    startedAtIso: startedAt.toISOString(),
+                  });
                   void osScreenLock.armTimer(
                     15,
                     "Waktu Sesi Fokus (15 Detik Mode Uji) Habis — Wajib Peregangan Aktif"
@@ -582,10 +725,40 @@ export const FocusView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (!isTimerRunning && secondsRemaining <= 0) {
-                    setSecondsRemaining(Math.max(1, Math.round(sessionDurationMins * 60)));
+                  if (isTimerRunning) {
+                    const remainingNow =
+                      targetEndTimeRef.current !== null
+                        ? Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000))
+                        : secondsRemaining;
+                    targetEndTimeRef.current = null;
+                    setSecondsRemaining(remainingNow);
+                    setIsTimerRunning(false);
+                    saveFocusTimer({
+                      sessionDurationMins,
+                      isRunning: false,
+                      targetEndTimeMs: null,
+                      pausedRemainingSeconds: remainingNow,
+                      startedAtIso: sessionStartRef.current?.toISOString() ?? null,
+                    });
+                  } else {
+                    const nextSecs =
+                      secondsRemaining <= 0
+                        ? Math.max(1, Math.round(sessionDurationMins * 60))
+                        : secondsRemaining;
+                    const startedAt = sessionStartRef.current ?? new Date();
+                    sessionStartRef.current = startedAt;
+                    const endMs = Date.now() + nextSecs * 1000;
+                    targetEndTimeRef.current = endMs;
+                    setSecondsRemaining(nextSecs);
+                    setIsTimerRunning(true);
+                    saveFocusTimer({
+                      sessionDurationMins,
+                      isRunning: true,
+                      targetEndTimeMs: endMs,
+                      pausedRemainingSeconds: nextSecs,
+                      startedAtIso: startedAt.toISOString(),
+                    });
                   }
-                  setIsTimerRunning(!isTimerRunning);
                 }}
                 className="py-2.5 px-6 rounded-full bg-[#243B2E] hover:bg-[#1B2E23] text-white font-bold text-xs sm:text-sm transition-all shadow-sm active:scale-95 flex items-center gap-2 cursor-pointer"
               >

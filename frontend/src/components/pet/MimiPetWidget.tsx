@@ -33,47 +33,83 @@ interface Particle {
 const STORAGE_KEY = "campusflow_mimi_pet_state";
 const POS_KEY = "campusflow_mimi_pos";
 
-export const MimiPetWidget: React.FC = () => {
-  // 1. Persistent Pet State (Starts at 0 for fresh accounts, synced live from MySQL)
+interface MimiPetWidgetProps {
+  userId?: string | null;
+}
+
+function getScopedStorageKey(userId?: string | null): string {
+  return userId ? `${STORAGE_KEY}_${userId}` : STORAGE_KEY;
+}
+
+interface PersistedPetState {
+  streak?: number;
+  questsDone?: [boolean, boolean, boolean];
+  questsDate?: string;
+  streakBoostDate?: string | null;
+  freeze?: number;
+  petName?: string;
+}
+
+function readPersistedPetState(storageKey: string): PersistedPetState | null {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (!saved) return null;
+    return JSON.parse(saved) as PersistedPetState;
+  } catch {
+    return null;
+  }
+}
+
+export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
+  const storageKey = getScopedStorageKey(userId);
+  const initialToday = getLocalDateKey();
+
+  // 1. Persistent Pet State (Terisolasi per userId & tanggal lokal hari ini)
   const [streak, setStreak] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && typeof JSON.parse(saved).streak === "number") {
-        return JSON.parse(saved).streak;
-      }
-    } catch {}
-    return 0;
+    const parsed = readPersistedPetState(storageKey);
+    return typeof parsed?.streak === "number" ? parsed.streak : 0;
+  });
+
+  const [questsDate, setQuestsDate] = useState<string>(() => {
+    const parsed = readPersistedPetState(storageKey);
+    return parsed?.questsDate === initialToday ? initialToday : initialToday;
   });
 
   const [questsDone, setQuestsDone] = useState<[boolean, boolean, boolean]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved).questsDone ?? [false, false, false];
-    } catch {}
+    const parsed = readPersistedPetState(storageKey);
+    if (
+      parsed?.questsDate === initialToday &&
+      Array.isArray(parsed.questsDone) &&
+      parsed.questsDone.length === 3
+    ) {
+      return [Boolean(parsed.questsDone[0]), Boolean(parsed.questsDone[1]), Boolean(parsed.questsDone[2])];
+    }
     return [false, false, false];
   });
+
+  const [streakBoostDate, setStreakBoostDate] = useState<string | null>(() => {
+    const parsed = readPersistedPetState(storageKey);
+    return parsed?.streakBoostDate === initialToday ? initialToday : null;
+  });
+
+  const questsDateRef = useRef<string>(questsDate);
+  const streakBoostDateRef = useRef<string | null>(streakBoostDate);
+  questsDateRef.current = questsDate;
+  streakBoostDateRef.current = streakBoostDate;
 
   const [autoVerified, setAutoVerified] = useState<[boolean, boolean, boolean]>([false, false, false]);
   const [completedHistoryDates, setCompletedHistoryDates] = useState<Set<string>>(new Set());
 
   const [freeze, setFreeze] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved).freeze ?? 1;
-    } catch {}
-    return 1;
+    const parsed = readPersistedPetState(storageKey);
+    return typeof parsed?.freeze === "number" ? parsed.freeze : 1;
   });
 
   const [petName, setPetName] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.petName && typeof parsed.petName === "string" && parsed.petName.trim()) {
-          return parsed.petName.trim().slice(0, 20);
-        }
-      }
-    } catch {}
+    const parsed = readPersistedPetState(storageKey);
+    if (parsed?.petName && typeof parsed.petName === "string" && parsed.petName.trim()) {
+      return parsed.petName.trim().slice(0, 20);
+    }
     return "Mimi";
   });
 
@@ -111,15 +147,51 @@ export const MimiPetWidget: React.FC = () => {
     moved: false,
   });
 
-  // Save pet state to localStorage
+  // Muat ulang state pet saat berganti akun (isolasi antar-user & per tanggal lokal)
+  useEffect(() => {
+    const todayIso = getLocalDateKey();
+    const parsed = readPersistedPetState(storageKey);
+    if (parsed) {
+      const isSameDay = parsed.questsDate === todayIso;
+      setStreak(typeof parsed.streak === "number" ? parsed.streak : 0);
+      setQuestsDate(todayIso);
+      setQuestsDone(
+        isSameDay && Array.isArray(parsed.questsDone) && parsed.questsDone.length === 3
+          ? [Boolean(parsed.questsDone[0]), Boolean(parsed.questsDone[1]), Boolean(parsed.questsDone[2])]
+          : [false, false, false]
+      );
+      setStreakBoostDate(parsed.streakBoostDate === todayIso ? todayIso : null);
+      setFreeze(typeof parsed.freeze === "number" ? parsed.freeze : 1);
+      setPetName(
+        typeof parsed.petName === "string" && parsed.petName.trim()
+          ? parsed.petName.trim().slice(0, 20)
+          : "Mimi"
+      );
+    } else {
+      setStreak(0);
+      setQuestsDate(todayIso);
+      setQuestsDone([false, false, false]);
+      setStreakBoostDate(null);
+      setFreeze(1);
+      setPetName("Mimi");
+    }
+    setCompletedHistoryDates(new Set());
+  }, [storageKey]);
+
+  // Save pet state to localStorage (terisolasi per userId & tanggal lokal)
   useEffect(() => {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ streak, questsDone, freeze, petName })
-      );
+      const payload: PersistedPetState = {
+        streak,
+        questsDone,
+        questsDate,
+        streakBoostDate,
+        freeze,
+        petName,
+      };
+      localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch {}
-  }, [streak, questsDone, freeze, petName]);
+  }, [storageKey, streak, questsDone, questsDate, streakBoostDate, freeze, petName]);
 
   // Save position to localStorage
   useEffect(() => {
@@ -147,14 +219,14 @@ export const MimiPetWidget: React.FC = () => {
       let isBreakComplete = false;
       let isCheckinComplete = false;
       let isMovementComplete = false;
-      let backendStreak = 0;
+      let backendStreak: number | null = null;
 
       // 0. Primary: Fetch unified daily summary from backend MySQL API
       try {
         const dailySummaryRes = await api.getDailySummary();
         const d = dailySummaryRes?.data;
         if (d) {
-          if (typeof d.user?.currentStreakDays === "number" && d.user.currentStreakDays > 0) {
+          if (typeof d.user?.currentStreakDays === "number") {
             backendStreak = d.user.currentStreakDays;
           }
           if ((d.activeBreaks?.verifiedCount ?? 0) > 0 || (d.burnout?.verifiedBreakCount ?? 0) > 0) {
@@ -231,13 +303,20 @@ export const MimiPetWidget: React.FC = () => {
           totalActivityMins >= 30 || totalSteps >= 3000 || triadMvpa >= 30 || localSteps >= 3000;
       }
 
-      // Update streak from backend if available
-      if (backendStreak === 0 && typeof triadRes?.data?.weeklySummary?.currentStreakDays === "number") {
-        const tStreak = triadRes.data.weeklySummary.currentStreakDays;
-        if (tStreak > 0) backendStreak = tStreak;
+      // Update streak from backend:
+      // - Untuk akun baru / hari biasa, ikuti backendStreak (termasuk 0 agar tidak bocor dari akun lain)
+      // - Jika hari ini user sudah menuntaskan 3/3 misi secara manual (streakBoostDate === todayIso),
+      //   pertahankan nilai tertinggi agar bonus +1 hari ini tidak di-overwrite turun oleh polling 15 detik.
+      if (backendStreak === null && typeof triadRes?.data?.weeklySummary?.currentStreakDays === "number") {
+        backendStreak = triadRes.data.weeklySummary.currentStreakDays;
       }
-      if (backendStreak > 0) {
-        setStreak(backendStreak);
+      if (backendStreak !== null) {
+        const resolvedBackendStreak = backendStreak;
+        if (streakBoostDateRef.current === todayIso) {
+          setStreak((prev) => Math.max(prev, resolvedBackendStreak));
+        } else {
+          setStreak(resolvedBackendStreak);
+        }
       }
 
       // Update 7-day completed history dates
@@ -251,21 +330,28 @@ export const MimiPetWidget: React.FC = () => {
 
       setAutoVerified([isMovementComplete, isBreakComplete, isCheckinComplete]);
 
-      setQuestsDone((prev) => {
-        const next: [boolean, boolean, boolean] = [
-          prev[0] || isMovementComplete,
-          prev[1] || isBreakComplete,
-          prev[2] || isCheckinComplete,
-        ];
-        if (next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2]) {
-          return next;
-        }
-        return prev;
-      });
+      // Gabungkan centang manual hari ini dengan status otomatis backend (dan reset jika sudah ganti hari)
+      if (questsDateRef.current !== todayIso) {
+        setQuestsDate(todayIso);
+        setStreakBoostDate(null);
+        setQuestsDone([isMovementComplete, isBreakComplete, isCheckinComplete]);
+      } else {
+        setQuestsDone((prev) => {
+          const next: [boolean, boolean, boolean] = [
+            prev[0] || isMovementComplete,
+            prev[1] || isBreakComplete,
+            prev[2] || isCheckinComplete,
+          ];
+          if (next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2]) {
+            return next;
+          }
+          return prev;
+        });
+      }
     } catch (err) {
       console.warn("[MimiPetWidget] Auto-sync error:", err);
     }
-  }, []);
+  }, [userId]);
 
   // Event listeners for real-time automatic quest completions
   useEffect(() => {
@@ -401,8 +487,10 @@ export const MimiPetWidget: React.FC = () => {
   const handleQuestComplete = (idx: number) => {
     if (questsDone[idx]) return;
 
+    const todayIso = getLocalDateKey();
     const nextQuests = [...questsDone] as [boolean, boolean, boolean];
     nextQuests[idx] = true;
+    setQuestsDate(todayIso);
     setQuestsDone(nextQuests);
     setIsBroken(false);
 
@@ -412,6 +500,7 @@ export const MimiPetWidget: React.FC = () => {
       const prevStage = getStageIndex(streak);
       const nextStreak = streak + 1;
       const nextStage = getStageIndex(nextStreak);
+      setStreakBoostDate(todayIso);
       setStreak(nextStreak);
 
       if (nextStage > prevStage) {
@@ -453,11 +542,13 @@ export const MimiPetWidget: React.FC = () => {
       }
     }
     setQuestsDone([false, false, false]);
+    setStreakBoostDate(null);
   };
 
   const handleResetPet = () => {
     setStreak(0);
     setQuestsDone([false, false, false]);
+    setStreakBoostDate(null);
     setFreeze(0);
     setIsBroken(false);
     setNote(`${petName} kembali tertidur sebagai biji kecil. Ayo mulai streak baru!`);

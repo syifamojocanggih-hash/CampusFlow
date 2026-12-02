@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PedometerCard } from "@/components/sensor/PedometerCard";
 import { CheckinView } from "@/components/pages/CheckinView";
-import { Footprints, ClipboardCheck, Check } from "lucide-react";
+import { Footprints, ClipboardCheck, Check, Sparkles, X } from "lucide-react";
+import type { CoachGuidancePayload } from "@/components/pages/CoachView";
 import {
   getLocalDateKey,
   getLocalDayOfWeek,
@@ -12,13 +13,32 @@ import { api } from "@/lib/api";
 
 interface ActivityViewProps {
   defaultSubTab?: "pedometer" | "checkin";
+  activeGuidance?: CoachGuidancePayload | null;
+  onDismissGuidance?: () => void;
 }
 
 const SHORT_DAYS = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
 
-export const ActivityView: React.FC<ActivityViewProps> = ({ defaultSubTab = "pedometer" }) => {
+export const ActivityView: React.FC<ActivityViewProps> = ({
+  defaultSubTab = "pedometer",
+  activeGuidance = null,
+  onDismissGuidance,
+}) => {
   const [subTab, setSubTab] = useState<"pedometer" | "checkin">(defaultSubTab);
   const [completedDates, setCompletedDates] = useState<Set<string>>(() => new Set());
+  const [checkedSteps, setCheckedSteps] = useState<boolean[]>([]);
+
+  useEffect(() => {
+    setSubTab(defaultSubTab);
+  }, [defaultSubTab]);
+
+  useEffect(() => {
+    if (activeGuidance?.steps) {
+      setCheckedSteps(activeGuidance.steps.map(() => false));
+    } else {
+      setCheckedSteps([]);
+    }
+  }, [activeGuidance]);
 
   useEffect(() => {
     api
@@ -178,6 +198,78 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ defaultSubTab = "ped
           </button>
         </div>
       </div>
+
+      {/* Arahan Aktif Otomatis dari AI Coach (muncul saat pengguna datang dari tombol rekomendasi Coach) */}
+      {subTab === "pedometer" && activeGuidance && activeGuidance.steps.length > 0 && (
+        <div className="learnova-card p-5 sm:p-6 border-[#C8D4BC] bg-[#F5F8F2] space-y-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DCE6D2] text-[#2F3A2E] text-[11px] font-extrabold">
+                <Sparkles className="w-3 h-3" />
+                <span>Arahan Aktif dari AI Coach</span>
+              </div>
+              <h3 className="font-heading font-extrabold text-sm sm:text-base text-[#1D3127]">
+                {activeGuidance.title}
+              </h3>
+              <p className="text-xs text-[#526053]">{activeGuidance.summary}</p>
+            </div>
+            {onDismissGuidance && (
+              <button
+                type="button"
+                onClick={onDismissGuidance}
+                title="Tutup arahan"
+                className="p-1.5 rounded-xl text-[#636B60] hover:text-[#2F3A2E] hover:bg-white/80 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {activeGuidance.steps.map((step, idx) => {
+              const isDone = Boolean(checkedSteps[idx]);
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() =>
+                    setCheckedSteps((prev) =>
+                      prev.map((val, i) => (i === idx ? !val : val))
+                    )
+                  }
+                  className={`w-full text-left flex items-start gap-3 p-3 rounded-2xl border transition-all cursor-pointer ${
+                    isDone
+                      ? "bg-[#E6F0DF] border-[#B8CEAA] text-[#2B6638]"
+                      : "bg-white border-[#E4DDD0] text-[#2F3A2E] hover:border-[#C8D4BC]"
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 mt-0.5 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 border ${
+                      isDone
+                        ? "bg-[#4E8B57] border-[#4E8B57] text-white"
+                        : "bg-[#FAF6F0] border-[#C8D4BC] text-[#2F3A2E]"
+                    }`}
+                  >
+                    {isDone ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                  </span>
+                  <span className={`text-xs sm:text-[13px] leading-relaxed ${isDone ? "line-through opacity-80" : "font-medium"}`}>
+                    {step}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] font-bold text-[#4C5C4E] pt-0.5">
+            <span>
+              Progres panduan: {checkedSteps.filter(Boolean).length} / {activeGuidance.steps.length} langkah
+            </span>
+            {checkedSteps.length > 0 && checkedSteps.every(Boolean) && (
+              <span className="text-[#2B6638]">Semua langkah selesai!</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Primary Content at Top of Page */}
       <div className="transition-all duration-200">

@@ -9,7 +9,11 @@ import { TriadDashboard } from "@/components/TriadDashboard";
 import { PanicReliefMode } from "@/components/PanicReliefMode";
 import { FocusView } from "@/components/pages/FocusView";
 import { ActivityView } from "@/components/pages/ActivityView";
-import { CoachView, resetCoachChatSession } from "@/components/pages/CoachView";
+import {
+  CoachView,
+  resetCoachChatSession,
+  type CoachGuidancePayload,
+} from "@/components/pages/CoachView";
 import { HistoryView } from "@/components/pages/HistoryView";
 import { SettingsView } from "@/components/pages/SettingsView";
 import { VisionLabView } from "@/components/pages/VisionLabView";
@@ -36,6 +40,9 @@ export function App() {
   });
   const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
   const [activitySubTab, setActivitySubTab] = useState<"pedometer" | "checkin">("pedometer");
+  const [coachActivityGuidance, setCoachActivityGuidance] = useState<CoachGuidancePayload | null>(
+    null
+  );
   const [visionPresetStretch, setVisionPresetStretch] = useState<ActiveBreakStretchType | undefined>(
     undefined
   );
@@ -86,6 +93,10 @@ export function App() {
   const handleLogout = () => {
     api.setToken(null);
     localStorage.removeItem("cf_user_profile");
+    localStorage.removeItem("campusflow_mimi_pet_state");
+    localStorage.removeItem("campusflow_verified_breaks");
+    localStorage.removeItem("campusflow_last_checkin_date");
+    localStorage.removeItem("campusflow_pedometer_steps");
     resetCoachChatSession();
     setUser(null);
     setIsLandingPage(true);
@@ -268,7 +279,13 @@ export function App() {
                   autoOpenBreak={visionAutoOpenBreak}
                 />
               )}
-              {activeTab === "activity" && <ActivityView defaultSubTab={activitySubTab} />}
+              {activeTab === "activity" && (
+                <ActivityView
+                  defaultSubTab={activitySubTab}
+                  activeGuidance={coachActivityGuidance}
+                  onDismissGuidance={() => setCoachActivityGuidance(null)}
+                />
+              )}
               {activeTab === "checkin" && <ActivityView defaultSubTab="checkin" />}
               {activeTab === "coach" && (
                 <CoachView
@@ -276,9 +293,10 @@ export function App() {
                     setVisionAutoOpenBreak(false);
                     setActiveTab("focus");
                   }}
-                  onNavigateToActivity={(subTab) => {
+                  onNavigateToActivity={(subTab, guidance) => {
                     setVisionAutoOpenBreak(false);
                     setActivitySubTab(subTab ?? "pedometer");
+                    setCoachActivityGuidance(guidance ?? null);
                     setActiveTab("activity");
                   }}
                   onNavigateToVision={(presetStretch) => {
@@ -317,7 +335,7 @@ export function App() {
       />
 
       {/* 4. Draggable Floating Streak Pet (Mimi) */}
-      <MimiPetWidget />
+      <MimiPetWidget userId={user?.id} />
     </div>
   );
 }

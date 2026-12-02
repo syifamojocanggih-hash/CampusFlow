@@ -234,7 +234,12 @@ describe("CoachView", () => {
       name: /Buka Pedometer & Aktivitas HP/i,
     });
     await user.click(pedometerBtn);
-    expect(onNavigateToActivity).toHaveBeenCalledWith("pedometer");
+    expect(onNavigateToActivity).toHaveBeenCalledWith(
+      "pedometer",
+      expect.objectContaining({
+        steps: expect.any(Array),
+      })
+    );
 
     await user.type(input, "Leherku pegal habis nugas");
     await user.click(screen.getByTitle("Kirim pesan"));
