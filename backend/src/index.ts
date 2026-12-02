@@ -1,11 +1,13 @@
 import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
 import { prisma } from "./lib/prisma.ts";
+import { startDemoCleanupJob, stopDemoCleanupJob } from "./services/demoSessionService.ts";
 
 const app = createApp();
 const HOST = process.env.HOST || "0.0.0.0";
 
 const server = app.listen(env.PORT, HOST, () => {
+  startDemoCleanupJob();
   console.log(
     `[CampusFlow Backend] API berjalan di http://localhost:${env.PORT}/api/v1 (bind ${HOST}, OS: ${process.platform})`
   );
@@ -16,6 +18,7 @@ async function shutdown(signal: string) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`[CampusFlow Backend] Menerima ${signal}, menutup server dengan aman...`);
+  stopDemoCleanupJob();
   const forceExitTimer = setTimeout(() => {
     process.exit(0);
   }, 4000);

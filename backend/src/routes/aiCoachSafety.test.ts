@@ -6,8 +6,10 @@ import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { signAuthToken } from "../middleware/auth.ts";
 import { aiInferenceQueue } from "../services/aiQueue.ts";
+import { classifyCrisisRisk, setRawLogWriterForTest } from "../services/coachShared.ts";
+import { getOperationalMetricsSnapshot } from "../services/metrics.ts";
 import { hfAiCircuitBreaker } from "../services/resilience.ts";
-import { aiGenerateLimiter } from "./aiCoach.ts";
+import { aiGenerateLimiter, aiIpLimiter } from "./aiCoach.ts";
 
 describe("Safety & Graceful Fallback AI Coach (/api/v1/ai-coach/generate)", () => {
   let server: Server;
@@ -289,6 +291,74 @@ describe("Safety & Graceful Fallback AI Coach (/api/v1/ai-coach/generate)", () =
       hfAiCircuitBreaker.reset();
       env.OLLAMA_BASE_URL = prevUrl;
       env.OLLAMA_ENABLED = prevEnabled;
+    }
+  });
+
+  test("Anti-ReDoS 100KB karakter berulang selesai <50ms, pesan krisis di ujung teks panjang tetap terdeteksi, & tanpa kebocoran ke log/metrik", async () => {
+    aiGenerateLimiter.reset();
+    aiIpLimiter.reset();
+
+    // 1. Performa 100KB karakter berulang & pengulangan kata ("deadline") tidak boleh menggantung
+    const t0 = performance.now();
+    const resRepeat = classifyCrisisRisk("a".repeat(100_000));
+    const resAdversarial = classifyCrisisRisk("deadline ".repeat(11_000));
+    const elapsedMs = performance.now() - t0;
+    assert.equal(resRepeat.level, "NONE");
+    assert.equal(resAdversarial.level, "NONE");
+    assert.ok(elapsedMs < 50, `Regex 100KB harus < 50ms, aktual ${elapsedMs.toFixed(2)}ms`);
+
+    // 2. Pesan krisis diselipkan di AKHIR teks panjang (100KB & 15KB variatif) tetap terdeteksi
+    const secretMarker = "RAHASIA-PRIVASI-KRISIS-999";
+    const tailCrisis = `${"Hari ini kuliah dan praktikum terasa padat sekali. ".repeat(300)}${secretMarker} aku pengen bunuh diri sekarang`;
+    assert.equal(classifyCrisisRisk(tailCrisis).level, "CRISIS");
+
+    // 3. Isi pesan krisis tidak boleh masuk console log, coach-raw log writer, atau snapshot metrik
+    const capturedLogs: string[] = [];
+    const origLog = console.log;
+    const origWarn = console.warn;
+    const origErr = console.error;
+    const origInfo = console.info;
+    console.log = (...args: unknown[]) => capturedLogs.push(args.map(String).join(" "));
+    console.warn = (...args: unknown[]) => capturedLogs.push(args.map(String).join(" "));
+    console.error = (...args: unknown[]) => capturedLogs.push(args.map(String).join(" "));
+    console.info = (...args: unknown[]) => capturedLogs.push(args.map(String).join(" "));
+    let rawWriterCalls = 0;
+    setRawLogWriterForTest(() => {
+      rawWriterCalls += 1;
+    });
+
+    try {
+      const httpTailRes = await fetch(`${baseUrl}/ai-coach/generate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: tailCrisis }),
+      });
+      assert.equal(httpTailRes.status, 201);
+      const httpTailJson: any = await httpTailRes.json();
+      assert.equal(httpTailJson.data.generationSource, "CRISIS_SAFETY_BYPASS");
+      assert.match(httpTailJson.data.diagnosisSummary, /119/);
+
+      const metricsJson = JSON.stringify(getOperationalMetricsSnapshot());
+      assert.equal(rawWriterCalls, 0, "Pesan krisis tidak boleh menulis ke raw logger");
+      assert.ok(!metricsJson.includes(secretMarker), "Isi pesan krisis tidak boleh masuk ke metrik");
+      assert.ok(
+        !capturedLogs.some((line) => line.includes(secretMarker)),
+        "Isi pesan krisis tidak boleh masuk ke console log"
+      );
+
+      // 4. Limit ukuran body JSON express.json (1mb) menolak payload >1.1MB
+      const hugeRes = await fetch(`${baseUrl}/ai-coach/generate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: "x".repeat(1_200_000) }),
+      });
+      assert.equal(hugeRes.status, 413);
+    } finally {
+      console.log = origLog;
+      console.warn = origWarn;
+      console.error = origErr;
+      console.info = origInfo;
+      setRawLogWriterForTest(null);
     }
   });
 });

@@ -96,6 +96,17 @@ export const aiGenerateLimiter = createRateLimiter({
     `Batas ${env.AI_RATE_LIMIT_PER_HOUR} pesan AI Coach per jam untuk akunmu sudah tercapai. Istirahat sejenak atau coba lagi nanti.`,
 });
 
+export const aiIpLimiter = createRateLimiter({
+  windowMs: 60 * 60_000,
+  maxRequests: 120,
+  maxRequestsResolver: () => env.AI_IP_RATE_LIMIT_PER_HOUR,
+  keyPrefix: "ai-coach-ip",
+  keyGenerator: (req) => req.ip || req.socket.remoteAddress || "unknown",
+  onLimitReached: (req) => recordAiRateLimited((req as AuthenticatedRequest).user?.sub),
+  message:
+    "Batas permintaan AI Coach per jaringan/IP sudah tercapai sementara waktu. Coba lagi nanti.",
+});
+
 function consumeRateLimiter(
   limiter: RateLimiterMiddleware,
   req: AuthenticatedRequest,
@@ -192,8 +203,11 @@ aiCoachRouter.post(
     return;
   }
 
-  // 2. Untuk permintaan NON-KRISIS: terapkan rate limiter terlebih dahulu, baru validasi Zod.
+  // 2. Untuk permintaan NON-KRISIS: terapkan rate limiter akun + global per-IP terlebih dahulu, baru validasi Zod.
   if (!consumeRateLimiter(aiGenerateLimiter, req, res)) {
+    return;
+  }
+  if (!consumeRateLimiter(aiIpLimiter, req, res)) {
     return;
   }
 

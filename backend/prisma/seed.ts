@@ -9,15 +9,22 @@ import {
   classifyPss4Severity,
   evaluate24HourTriad,
 } from "../src/services/clinicalScoring.ts";
-import { calculateBurnoutRiskIndex } from "../src/services/burnoutScoring.ts";
+import {
+  calculateBurnoutRiskIndex,
+} from "../src/services/burnoutScoring.ts";
+import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../shared/date/localDate.ts";
 
 const prisma = new PrismaClient();
+const SEED_TIMEZONE = "Asia/Jakarta";
 
 function dayOffsetDate(daysAgo: number): Date {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() - daysAgo);
-  return d;
+  const todayWib = getLocalDateKey(new Date(), SEED_TIMEZONE);
+  return toCalendarDateOnly(shiftDateKey(todayWib, -daysAgo), SEED_TIMEZONE);
 }
 
 async function main() {
@@ -29,8 +36,11 @@ async function main() {
       name: "Mahasiswa Demo CampusFlow",
       nim: "4.33.24.0.01",
       department: "Teknik Informatika",
+      timezone: SEED_TIMEZONE,
       currentStreakDays: 14,
       xpPoints: 420,
+      isDemo: false,
+      demoExpiresAt: null,
     },
     create: {
       name: "Mahasiswa Demo CampusFlow",
@@ -38,9 +48,12 @@ async function main() {
       email: "demo@campusflow.id",
       passwordHash,
       department: "Teknik Informatika",
+      timezone: SEED_TIMEZONE,
       weeklyMetsTarget: 1500,
       currentStreakDays: 14,
       xpPoints: 420,
+      isDemo: false,
+      demoExpiresAt: null,
     },
   });
 
@@ -165,7 +178,7 @@ async function main() {
       });
     }
 
-    const dow = dayDate.getUTCDay() === 0 ? 7 : dayDate.getUTCDay();
+    const dow = getLocalDayOfWeek(dayDate, SEED_TIMEZONE);
     const daySchedules = demoSchedules.filter((s) => s.dayOfWeek === dow);
     const totalScreenMins = Math.round((screenHours + (isWeekTwo ? 2.5 : 4.5)) * 60);
     const burnoutCalc = calculateBurnoutRiskIndex(

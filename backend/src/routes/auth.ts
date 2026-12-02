@@ -1,13 +1,24 @@
 import bcrypt from "bcryptjs";
-import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
+import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { AppError, sendSuccess } from "../lib/response.ts";
 import { signAuthToken } from "../middleware/auth.ts";
 import { createRateLimiter } from "../middleware/rateLimit.ts";
+import { provisionIsolatedDemoUser } from "../services/demoSessionService.ts";
 
 export const authRouter = Router();
+
+export const demoAuthLimiter = createRateLimiter({
+  windowMs: 60 * 60_000,
+  maxRequests: 30,
+  maxRequestsResolver: () => env.DEMO_AUTH_RATE_LIMIT_PER_HOUR,
+  keyPrefix: "auth-demo-ip",
+  keyGenerator: (req) => req.ip || req.socket.remoteAddress || "unknown",
+  message:
+    "Terlalu banyak permintaan membuat sesi demo dari jaringan ini. Coba lagi dalam beberapa saat.",
+});
 
 export const authLoginLimiter = createRateLimiter({
   windowMs: 15 * 60_000,
@@ -52,7 +63,7 @@ function sanitizeUser(user: {
   nim: string;
   email: string;
   department: string;
-  timezone?: string;
+  timezone?: string | null;
   weeklyMetsTarget: number;
   targetRecoveryScore?: number | null;
   currentStreakDays: number;
@@ -135,11 +146,11 @@ authRouter.post("/login", authLoginLimiter, async (req, res) => {
   sendSuccess(res, { token, user: sanitizeUser(user) });
 });
 
-authRouter.post("/demo", async (_req, res) => {
-  const demoUser = await prisma.user.findUnique({
+authRouter.post("/demo", demoAuthLimiter, async (_req, res) => {
+  const demoTemplate = await prisma.user.findUnique({
     where: { email: "demo@campusflow.id" },
   });
-  if (!demoUser) {
+  if (!demoTemplate) {
     throw new AppError(
       404,
       "NOT_FOUND",
@@ -147,12 +158,13 @@ authRouter.post("/demo", async (_req, res) => {
     );
   }
 
+  const { user, demoSessionId } = await provisionIsolatedDemoUser(demoTemplate);
   const token = signAuthToken({
-    sub: demoUser.id,
-    email: demoUser.email,
+    sub: user.id,
+    email: user.email,
     isDemo: true,
-    demoSessionId: crypto.randomUUID(),
+    demoSessionId,
   });
-  sendSuccess(res, { token, user: sanitizeUser(demoUser) });
+  sendSuccess(res, { token, user: sanitizeUser(user) });
 });
 

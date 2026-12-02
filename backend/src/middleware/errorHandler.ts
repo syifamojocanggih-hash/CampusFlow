@@ -50,6 +50,18 @@ export function errorHandler(
     return;
   }
 
+  // Express / body-parser JSON size limit (e.g. PayloadTooLargeError 413)
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    ((err as { type?: string }).type === "entity.too.large" ||
+      (err as { status?: number }).status === 413 ||
+      (err as { statusCode?: number }).statusCode === 413)
+  ) {
+    sendError(res, 413, "VALIDATION_ERROR", "Ukuran payload JSON melebihi batas maksimal server.");
+    return;
+  }
+
   console.error("[CampusFlow API Error]", err);
   sendError(res, 500, "INTERNAL_ERROR", "Terjadi kesalahan pada server internal.");
 }

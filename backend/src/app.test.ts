@@ -8,8 +8,8 @@ import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
 import { prisma } from "./lib/prisma.ts";
 import { signAuthToken } from "./middleware/auth.ts";
-import { aiGenerateLimiter } from "./routes/aiCoach.ts";
-import { authLoginLimiter, authRegisterLimiter } from "./routes/auth.ts";
+import { aiGenerateLimiter, aiIpLimiter } from "./routes/aiCoach.ts";
+import { authLoginLimiter, authRegisterLimiter, demoAuthLimiter } from "./routes/auth.ts";
 import { sanitizeDocumentTextForPrompt } from "./services/fileValidation.ts";
 import { setRawLogWriterForTest } from "./services/coachShared.ts";
 import {
@@ -28,6 +28,8 @@ const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   aiGenerateLimiter.reset();
+  aiIpLimiter.reset();
+  demoAuthLimiter.reset();
   authLoginLimiter.reset();
   authRegisterLimiter.reset();
   hfAiCircuitBreaker.reset();

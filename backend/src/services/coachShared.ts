@@ -74,8 +74,8 @@ export const CLARIFICATION_WITH_OPTIONS_TEXT =
 /** Pengecualian ekspresi kiasan / hiperbola sehari-hari bahasa Indonesia yang memakai kata 'mati' atau 'tidak kuat' */
 export const FIGURATIVE_MATI_EXCLUSIONS = [
   /\bmati\s+(?:rasa|gaya|kutu|langkah|lampu|listrik|angin|total|konyol)\b/i,
-  /\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi|ujian|laprak|kode|laptop|wifi)\b.*?\b(?:mau|pengen|rasanya)?\s*mati(?:\s+rasanya)?\b/i,
-  /\b(?:mau|pengen|rasanya\s+mau)?\s*mati\b.*?\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi)\b/i,
+  /\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi|ujian|laprak|kode|laptop|wifi)\b.{0,120}?\b(?:mau|pengen|rasanya)?\s*mati(?:\s+rasanya)?\b/i,
+  /\b(?:mau|pengen|rasanya\s+mau)?\s*mati\b.{0,120}?\b(?:ngantuk|haus|lapar|ketawa|lucu|deadline|tugas|skripsi)\b/i,
   /\b(?:tidak|ga|gak|gk|ngga|nggak)\s+(?:kuat|tahan)\s+(?:lagi\s+)?(?:nahan|lihat|liat|denger)\s+(?:ngantuk|lapar|haus|ketawa|macet|panas|dingin)\b/i,
 ];
 
@@ -138,6 +138,31 @@ export const CRISIS_AMBIGUOUS_CLARIFICATION_TEXT =
   `• Layanan Darurat Terpadu: 112\n\n` +
   `Kalau kamu aman dan hanya sedang sangat kewalahan dengan tugas atau kelelahan, beri tahu aku supaya kita bisa cari langkah ringan bareng.`;
 
+export const CRISIS_SCAN_WINDOW_CHARS = 4_000;
+export const CRISIS_SCAN_MAX_CHARS = 8_000;
+
+/** Mengompresi pengulangan karakter berurutan dalam waktu linear O(N) tanpa regex backtracking. */
+function collapseCharRunsLinear(input: string, minRun: number): string {
+  if (input.length < minRun) return input;
+  const parts: string[] = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    let j = i + 1;
+    while (j < input.length && input[j] === ch) {
+      j += 1;
+    }
+    const runLen = j - i;
+    if (runLen >= minRun) {
+      parts.push(ch);
+    } else {
+      parts.push(runLen === 1 ? ch : input.slice(i, j));
+    }
+    i = j;
+  }
+  return parts.join("");
+}
+
 /**
  * Normalisasi teks keluhan untuk menangkal variasi slang, singkatan, typo huruf berulang, dan leetspeak.
  */
@@ -162,35 +187,57 @@ function buildNormalizedCrisisCandidates(text: string): string[] {
       .trim();
 
   // Variant 1: collapse 3+ repeated chars (menjaga huruf ganda bahasa Inggris seperti kill/feel/worthless)
-  const v1 = expandSlang(base.replace(/(.)\1{2,}/g, "$1"));
+  const v1 = expandSlang(collapseCharRunsLinear(base, 3));
   // Variant 2: collapse 2+ repeated chars (menangkap typo Indonesia seperti buunuhh diriii, capeeek, kuatt)
-  const v2 = expandSlang(base.replace(/(.)\1+/g, "$1"));
+  const v2 = expandSlang(collapseCharRunsLinear(base, 2));
 
   return v1 === v2 ? [v1] : [v1, v2];
+}
+
+function extractBoundedCrisisSlices(rawText: string): string[] {
+  // Kompresi linear terlebih dulu agar input 100KB berisi karakter berulang menyusut dalam < 1 ms.
+  const compacted = collapseCharRunsLinear(rawText, 4);
+  if (compacted.length <= CRISIS_SCAN_MAX_CHARS) {
+    return [compacted];
+  }
+  // Potong aman (jangan ditolak): pindai bagian awal DAN bagian akhir agar krisis di ujung teks panjang tetap tertangkap.
+  const head = compacted.slice(0, CRISIS_SCAN_WINDOW_CHARS);
+  const tail = compacted.slice(-CRISIS_SCAN_WINDOW_CHARS);
+  return head === tail ? [head] : [head, tail];
 }
 
 /** Klasifikasi 2-lapis Crisis Gateway: krisis jelas, krisis ambigu (butuh klarifikasi), atau non-krisis. */
 export function classifyCrisisRisk(text?: string | null): CrisisClassification {
   if (!text) return { level: "NONE" };
-  const candidates = buildNormalizedCrisisCandidates(text);
+  const slices = extractBoundedCrisisSlices(text);
+  const candidateSets = slices.map((slice) => buildNormalizedCrisisCandidates(slice));
 
-  // Lapisan 1a: Cek krisis metode/niat eksplisit (tidak pernah dikecualikan oleh hiperbola)
-  if (candidates.some((c) => EXPLICIT_UNEXCLUDABLE_CRISIS_PATTERNS.some((p) => p.test(c)))) {
-    return { level: "CRISIS", matchedCategory: "CLEAR" };
+  // Lapisan 1a: Cek krisis metode/niat eksplisit pada seluruh slice (tidak pernah dikecualikan hiperbola)
+  for (const candidates of candidateSets) {
+    if (candidates.some((c) => EXPLICIT_UNEXCLUDABLE_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+      return { level: "CRISIS", matchedCategory: "CLEAR" };
+    }
   }
 
-  // Pengecualian kiasan / hiperbola sehari-hari (misal: "deadline bikin mau mati", "gak kuat nahan ngantuk")
-  if (candidates.some((c) => FIGURATIVE_MATI_EXCLUSIONS.some((p) => p.test(c)))) {
-    return { level: "NONE" };
+  let hasAmbiguous = false;
+  for (const candidates of candidateSets) {
+    // Pengecualian kiasan / hiperbola dievaluasi per konteks slice agar teks normal tidak memicu false positive,
+    // tetapi tidak membutakan slice lain yang berisi niat krisis eksplisit/implisit.
+    const isFigurativeSlice = candidates.some((c) => FIGURATIVE_MATI_EXCLUSIONS.some((p) => p.test(c)));
+    if (isFigurativeSlice) {
+      continue;
+    }
+
+    if (candidates.some((c) => CLEAR_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+      return { level: "CRISIS", matchedCategory: "CLEAR" };
+    }
+
+    if (candidates.some((c) => AMBIGUOUS_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+      hasAmbiguous = true;
+    }
   }
 
-  // Lapisan 1b: Cek sisa pola krisis eksplisit (mis. "mau mati", "lebih baik mati")
-  if (candidates.some((c) => CLEAR_CRISIS_PATTERNS.some((p) => p.test(c)))) {
-    return { level: "CRISIS", matchedCategory: "CLEAR" };
-  }
-
-  // Lapisan 2: Cek distres tersirat / ambigu -> picu klarifikasi keselamatan tanpa memanggil LLM
-  if (candidates.some((c) => AMBIGUOUS_CRISIS_PATTERNS.some((p) => p.test(c)))) {
+  if (hasAmbiguous) {
     return { level: "AMBIGUOUS", matchedCategory: "AMBIGUOUS" };
   }
 

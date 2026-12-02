@@ -41,10 +41,12 @@ model User {
   weeklyMetsTarget    Int      @default(1500)
   postureBaselineJson Json?
   pushSubscription    Json?
-  currentStreakDays   Int      @default(0)
-  xpPoints            Int      @default(0)
-  targetRecoveryScore Float?   @default(40.0)
-  createdAt           DateTime @default(now())
+  currentStreakDays   Int       @default(0)
+  xpPoints            Int       @default(0)
+  targetRecoveryScore Float?    @default(40.0)
+  isDemo              Boolean   @default(false)
+  demoExpiresAt       DateTime?
+  createdAt           DateTime  @default(now())
 
   sedentarySessions   SedentarySession[]
   physicalActivities  PhysicalActivity[]
@@ -56,6 +58,8 @@ model User {
   activeBreakSessions ActiveBreakSession[]
   notifications       UserNotification[]
   focusTasks          FocusTask[]
+
+  @@index([isDemo, demoExpiresAt])
 }
 
 model SedentarySession {

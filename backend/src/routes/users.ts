@@ -68,6 +68,9 @@ usersRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
 });
 
 async function handleUpdateProfile(req: AuthenticatedRequest, res: Response) {
+  if (req.user?.isDemo && req.user.email === "demo@campusflow.id" && typeof prisma.user?.create === "function") {
+    throw new AppError(403, "UNAUTHORIZED", "Template seed demo tidak dapat diubah secara langsung.");
+  }
   const body = settingsSchema.parse(req.body);
   const updated = await prisma.user.update({
     where: { id: req.user!.sub },
@@ -112,6 +115,9 @@ usersRouter.patch("/me/password", requireAuth, async (req: AuthenticatedRequest,
 
 usersRouter.delete("/me/data", requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.user!.sub;
+  if (req.user?.isDemo && req.user.email === "demo@campusflow.id" && typeof prisma.user?.create === "function") {
+    throw new AppError(403, "UNAUTHORIZED", "Data template seed demo tidak dapat dihapus.");
+  }
   await prisma.$transaction([
     prisma.sedentarySession.deleteMany({ where: { userId } }),
     prisma.physicalActivity.deleteMany({ where: { userId } }),
