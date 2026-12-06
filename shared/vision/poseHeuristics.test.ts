@@ -4,6 +4,7 @@ import {
   POSE_LANDMARK_INDICES,
   PostureEmaSmoother,
   calcAngleDegrees,
+  calcAngleDegrees3D,
   calcEyeAspectRatio,
   computePostureBaseline,
   evaluatePostureFrame,
@@ -172,5 +173,50 @@ test("calcEyeAspectRatio menghitung rasio bukaan mata", () => {
 
   const ear = calcEyeAspectRatio(face);
   assert.equal(ear, 0.3);
+});
+
+test("evaluatePostureFrame menolak stretch lengan saat visibility pergelangan rendah dan memakai 3D worldLandmarks", () => {
+  const upright = makePoseLandmarks();
+  const baseline = computePostureBaseline(upright)!;
+
+  // Tangan terpotong/keluar frame (visibility rendah) -> harus ditolak agar tidak false-positive
+  const occludedStretch = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.38, y: 0.32, visibility: 0.9 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.62, y: 0.32, visibility: 0.9 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.39, y: 0.14, visibility: 0.15 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.61, y: 0.14, visibility: 0.9 },
+  });
+  const occludedEval = evaluatePostureFrame(occludedStretch, baseline);
+  assert.equal(occludedEval.armsVisible, false);
+  assert.equal(occludedEval.isOverheadStretchValid, false);
+
+  // Sudut 3D lurus (~180 deg) walau proyeksi 2D tampak agak miring (terkompensasi worldLandmarks)
+  const worldStraight = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: -0.2, y: 0.0, z: 0.0 },
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: -0.2, y: -0.25, z: -0.05 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: -0.2, y: -0.5, z: -0.1 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.2, y: 0.0, z: 0.0 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.2, y: -0.25, z: -0.05 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.2, y: -0.5, z: -0.1 },
+  });
+  assert.ok(
+    calcAngleDegrees3D(
+      worldStraight[POSE_LANDMARK_INDICES.LEFT_SHOULDER],
+      worldStraight[POSE_LANDMARK_INDICES.LEFT_ELBOW],
+      worldStraight[POSE_LANDMARK_INDICES.LEFT_WRIST]
+    ) > 170
+  );
+
+  // Proyeksi 2D tampak agak terlipat (< 120 deg karena perspektif miring), tetapi worldLandmarks 3D lurus
+  const foreshortened2d = makePoseLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: 0.38, y: 0.52 },
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.32, y: 0.32 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.44, y: 0.24 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.62, y: 0.52 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.68, y: 0.32 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.56, y: 0.24 },
+  });
+  assert.equal(evaluatePostureFrame(foreshortened2d, baseline).isOverheadStretchValid, false);
+  assert.equal(evaluatePostureFrame(foreshortened2d, baseline, worldStraight).isOverheadStretchValid, true);
 });
 

@@ -47,6 +47,7 @@ export function App() {
     undefined
   );
   const [visionAutoOpenBreak, setVisionAutoOpenBreak] = useState(false);
+  const [visionLockToPreset, setVisionLockToPreset] = useState(false);
   const [isPanicReliefActive, setIsPanicReliefActive] = useState(false);
   const [user, setUser] = useState<UserProfileDTO | null>(() => {
     const saved = localStorage.getItem("cf_user_profile");
@@ -88,6 +89,10 @@ export function App() {
       .catch((err) => console.error("Gagal memuat profil:", err));
   }, [isLandingPage]);
 
+  useEffect(() => {
+    autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
+  }, [isLandingPage, user?.id]);
+
   const userName = user?.name || "Mahasiswa";
 
   const handleLogout = () => {
@@ -97,7 +102,11 @@ export function App() {
     localStorage.removeItem("campusflow_verified_breaks");
     localStorage.removeItem("campusflow_last_checkin_date");
     localStorage.removeItem("campusflow_pedometer_steps");
+    autoSleepTracker.setActiveUser(null);
     resetCoachChatSession();
+    setVisionPresetStretch(undefined);
+    setVisionAutoOpenBreak(false);
+    setVisionLockToPreset(false);
     setUser(null);
     setIsLandingPage(true);
   };
@@ -124,6 +133,7 @@ export function App() {
         onSelectTab={(tab) => {
           setIsPanicReliefActive(false);
           setVisionAutoOpenBreak(false);
+          setVisionLockToPreset(false);
           setActiveTab(tab);
         }}
         userName={userName}
@@ -228,11 +238,13 @@ export function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setVisionAutoOpenBreak(false);
+                      setVisionLockToPreset(false);
                       void osScreenLock.triggerLock(
                         "Kunci Layar Istirahat Aktif (Level OS) — Wajib Peregangan"
-                      )
-                    }
+                      );
+                    }}
                     className="px-3.5 py-2 rounded-full bg-[#FDFBF8] hover:bg-[#FAF6F0] text-[#2F3A2E] border border-[#DDD4C7] font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -277,6 +289,11 @@ export function App() {
                 <VisionLabView
                   initialStretch={visionPresetStretch}
                   autoOpenBreak={visionAutoOpenBreak}
+                  lockToPreset={visionLockToPreset}
+                  onPresetBreakCompleted={() => {
+                    setVisionAutoOpenBreak(false);
+                    setVisionLockToPreset(false);
+                  }}
                 />
               )}
               {activeTab === "activity" && (
@@ -291,10 +308,12 @@ export function App() {
                 <CoachView
                   onNavigateToFocus={() => {
                     setVisionAutoOpenBreak(false);
+                    setVisionLockToPreset(false);
                     setActiveTab("focus");
                   }}
                   onNavigateToActivity={(subTab, guidance) => {
                     setVisionAutoOpenBreak(false);
+                    setVisionLockToPreset(false);
                     setActivitySubTab(subTab ?? "pedometer");
                     setCoachActivityGuidance(guidance ?? null);
                     setActiveTab("activity");
@@ -302,6 +321,7 @@ export function App() {
                   onNavigateToVision={(presetStretch) => {
                     setVisionPresetStretch(presetStretch ?? "OVERHEAD_STRETCH");
                     setVisionAutoOpenBreak(true);
+                    setVisionLockToPreset(true);
                     setActiveTab("vision-lab");
                   }}
                   onStartPanicRelief={() => setIsPanicReliefActive(true)}

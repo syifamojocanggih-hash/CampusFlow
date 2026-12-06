@@ -2,17 +2,24 @@ import React, { useState } from "react";
 import { VisionGuard } from "@/components/vision/VisionGuard";
 import { PedometerCard } from "@/components/sensor/PedometerCard";
 import { FlaskConical, CheckCircle2, Code2, Sparkles } from "lucide-react";
-import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
+import {
+  ACTIVE_BREAK_STRETCH_PROTOCOLS,
+  type ActiveBreakStretchType,
+} from "@/utils/poseHeuristics";
 import type { SedentarySessionPayload } from "@/types";
 
 interface VisionLabViewProps {
   initialStretch?: ActiveBreakStretchType;
   autoOpenBreak?: boolean;
+  lockToPreset?: boolean;
+  onPresetBreakCompleted?: () => void;
 }
 
 export const VisionLabView: React.FC<VisionLabViewProps> = ({
   initialStretch,
   autoOpenBreak = false,
+  lockToPreset = false,
+  onPresetBreakCompleted,
 }) => {
   const [lastPayload, setLastPayload] = useState<SedentarySessionPayload | null>(null);
 
@@ -59,6 +66,8 @@ export const VisionLabView: React.FC<VisionLabViewProps> = ({
           autoStartCamera={autoOpenBreak}
           forceBreakLock={autoOpenBreak}
           initialStretch={initialStretch}
+          lockToPreset={lockToPreset}
+          onActiveBreakCompleted={onPresetBreakCompleted}
           onSessionComplete={(payload) => {
             console.log("[VisionLab] Sesi Sedentari Selesai:", payload);
             setLastPayload(payload);
@@ -116,8 +125,27 @@ export const VisionLabView: React.FC<VisionLabViewProps> = ({
               <li><b className="text-[#2F3A2E]">Posisi Bungkuk:</b> Terdeteksi saat leher turun atau bahu membungkuk ke depan.</li>
               <li><b className="text-[#2F3A2E]">Mata Terlalu Dekat:</b> Terdeteksi saat bahu membesar &ge; 1.28x dari posisi awal (&lt;50 cm).</li>
               <li><b className="text-[#2F3A2E]">Bahu Miring:</b> Terdeteksi saat kemiringan kedua bahu melebihi 12 derajat.</li>
-              <li><b className="text-[#2F3A2E]">4 Variasi Peregangan Tubuh Atas:</b> Overhead Arm Stretch, Lateral Neck Stretch (leher samping), Chest Opener W-Stretch (buka dada &amp; bahu), dan Side Trunk Bend (samping tubuh) berbasis RCT Tunwattanapong (2016) &amp; Shariat (2018).</li>
+              <li><b className="text-[#2F3A2E]">4 Variasi Peregangan &amp; Nilai Indeks Berbasis Jurnal:</b></li>
             </ul>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+              {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((p) => (
+                <div
+                  key={p.id}
+                  className="bg-white rounded-xl px-2.5 py-2 border border-[#E8DDCF] text-[10px] space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1 font-bold text-[#2F3A2E]">
+                    <span>{p.shortLabel}</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#CFD8C4]/70 text-[#2F3A2E]">
+                      +{p.recoveryIndexPoints} Rec · -{p.burnoutReliefPoints} Burnout
+                    </span>
+                  </div>
+                  <p className="text-[#636B60] leading-snug">{p.journalMetricSummary}</p>
+                  <p className="text-[9px] text-[#7A8277]">
+                    {p.citation} · DOI: {p.doi}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="bg-[#FAF6F0] p-4 rounded-2xl border border-[#E8DDCF] space-y-1.5">

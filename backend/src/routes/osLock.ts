@@ -104,6 +104,9 @@ osLockRouter.get("/status", (_req: Request, res: Response) => {
 });
 
 osLockRouter.get("/screentime", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (req.query.refreshHistory === "1" || req.query.refreshHistory === "true") {
+    await osLockService.refreshBootHistory(true);
+  }
   const clientSeconds =
     req.query.clientSeconds !== undefined ? Number(req.query.clientSeconds) : undefined;
   const state = osLockService.getScreenTimeState(clientSeconds);

@@ -214,4 +214,55 @@ describe("Safety Floor & Parity Engine (shared/burnout/burnoutEngine.ts)", () =>
       );
     }
   });
+
+  it("Setiap variasi peregangan memakai nilai indeks Recovery & Burnout Relief masing-masing sesuai jurnal", () => {
+    const chestRes = calculateBurnoutRiskIndex(
+      [{ creditHours: 6, isPracticum: false }],
+      6.0,
+      8.0,
+      1,
+      today,
+      undefined,
+      ["CHEST_OPENER_W_STRETCH"]
+    );
+    const neckRes = calculateBurnoutRiskIndex(
+      [{ creditHours: 6, isPracticum: false }],
+      6.0,
+      8.0,
+      1,
+      today,
+      undefined,
+      ["NECK_LATERAL_STRETCH"]
+    );
+    const overheadRes = calculateBurnoutRiskIndex(
+      [{ creditHours: 6, isPracticum: false }],
+      6.0,
+      8.0,
+      1,
+      today,
+      undefined,
+      ["OVERHEAD_STRETCH"]
+    );
+    const sideRes = calculateBurnoutRiskIndex(
+      [{ creditHours: 6, isPracticum: false }],
+      6.0,
+      8.0,
+      1,
+      today,
+      undefined,
+      ["SIDE_TRUNK_STRETCH"]
+    );
+
+    // Tidur 8.0j = 40 recovery base; masing-masing gerakan menambahkan indeks unik (+12, +11, +10, +9)
+    assert.equal(chestRes.recoveryScore, 52);
+    assert.equal(neckRes.recoveryScore, 51);
+    assert.equal(overheadRes.recoveryScore, 50);
+    assert.equal(sideRes.recoveryScore, 49);
+
+    // Strain 18 (6 SKS * 3.0) + 12 (6j layar * 2.0) - 5 (bonus tidur) = 25; dikurangi relief per gerakan (10, 9, 8, 7)
+    assert.equal(chestRes.burnoutIndex, 15);
+    assert.equal(neckRes.burnoutIndex, 16);
+    assert.equal(overheadRes.burnoutIndex, 17);
+    assert.equal(sideRes.burnoutIndex, 18);
+  });
 });

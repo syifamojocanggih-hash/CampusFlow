@@ -65,7 +65,10 @@ export function inferCoachActionRoute(text: string): CoachActionRoute | null {
     };
   }
 
-  if (/\b(?:leher|tengkuk|neck|trapezius)\b/i.test(text) && /\b(?:peregangan|regang|stretch|miring|putar|rileks)\b/i.test(text)) {
+  if (
+    /\b(?:kepala|leher|tengkuk|neck|trapezius|cervical)\b/i.test(text) &&
+    /\b(?:peregangan|regang|stretch|miring|putar|rileks|gerakan|latihan)\b/i.test(text)
+  ) {
     return {
       target: "vision",
       presetStretch: "NECK_LATERAL_STRETCH",
@@ -73,7 +76,10 @@ export function inferCoachActionRoute(text: string): CoachActionRoute | null {
     };
   }
 
-  if (/\b(?:bahu|dada|punggung|skapula|belikat|meja|kursi)\b/i.test(text) && /\b(?:peregangan|regang|stretch|buka|tarik)\b/i.test(text)) {
+  if (
+    /\b(?:bahu|dada|punggung|skapula|belikat|meja|kursi)\b/i.test(text) &&
+    /\b(?:peregangan|regang|stretch|buka|tarik|gerakan|latihan)\b/i.test(text)
+  ) {
     return {
       target: "vision",
       presetStretch: "CHEST_OPENER_W_STRETCH",
@@ -81,7 +87,7 @@ export function inferCoachActionRoute(text: string): CoachActionRoute | null {
     };
   }
 
-  if (/\b(?:samping\s+tubuh|torso|side\s+bend|pinggang)\b/i.test(text)) {
+  if (/\b(?:samping\s+tubuh|torso|side\s+bend|side\s+trunk|pinggang)\b/i.test(text)) {
     return {
       target: "vision",
       presetStretch: "SIDE_TRUNK_STRETCH",
@@ -248,13 +254,16 @@ function renderCoachFormattedText(rawText: string): React.ReactNode {
   );
 }
 
-// In-memory cache + localStorage persistence so chat history survives tab switches & page reloads.
+// In-memory cache preserves active chat across in-app tab switches;
+// full page refresh starts on the default welcome screen while keeping all chats in localStorage history.
 let cachedCoachMessages: ChatMessage[] = [];
 let cachedIsFullChatMode = false;
+let cachedActiveSessionId: string | null = null;
 
 export function resetCoachChatSession(): void {
   cachedCoachMessages = [];
   cachedIsFullChatMode = false;
+  cachedActiveSessionId = null;
   try {
     localStorage.removeItem(COACH_ACTIVE_SESSION_KEY);
   } catch {
@@ -283,11 +292,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
   const [isColdStartNotice, setIsColdStartNotice] = useState<boolean>(false);
   const [sessions, setSessions] = useState<CoachChatSession[]>(() => loadStoredSessions());
   const [activeSessionId, setActiveSessionId] = useState<string>(() => {
-    try {
-      const savedId = localStorage.getItem(COACH_ACTIVE_SESSION_KEY);
-      if (savedId) return savedId;
-    } catch {
-      // Ignore
+    if (cachedIsFullChatMode && cachedActiveSessionId) {
+      return cachedActiveSessionId;
     }
     return createSessionId();
   });
@@ -341,37 +347,16 @@ export const CoachView: React.FC<CoachViewProps> = ({
       // Ignore
     }
   }, [sidebarWidth]);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    if (cachedCoachMessages.length > 0) return cachedCoachMessages;
-    try {
-      const savedId = localStorage.getItem(COACH_ACTIVE_SESSION_KEY);
-      if (savedId) {
-        const found = loadStoredSessions().find((s) => s.id === savedId);
-        if (found && found.messages.length > 0) return found.messages;
-      }
-    } catch {
-      // Ignore
-    }
-    return [];
-  });
-  const [isFullChatMode, setIsFullChatMode] = useState<boolean>(() => {
-    if (cachedIsFullChatMode) return true;
-    try {
-      const savedId = localStorage.getItem(COACH_ACTIVE_SESSION_KEY);
-      if (savedId) {
-        const found = loadStoredSessions().find((s) => s.id === savedId);
-        if (found && found.messages.length > 0) return true;
-      }
-    } catch {
-      // Ignore
-    }
-    return false;
-  });
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    cachedIsFullChatMode && cachedCoachMessages.length > 0 ? cachedCoachMessages : []
+  );
+  const [isFullChatMode, setIsFullChatMode] = useState<boolean>(() => cachedIsFullChatMode);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     cachedCoachMessages = messages;
+    cachedActiveSessionId = activeSessionId;
     if (messages.length === 0) return;
 
     try {
@@ -479,7 +464,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
           setScreenHours((prev) => Math.max(prev, dbHours));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     api
       .getAcademicSchedules()
@@ -489,7 +474,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
         setTotalSks(list.reduce((sum, s) => sum + (Number(s.creditHours) || 0), 0));
         setHasExamWeek(list.some((s) => Boolean(s.isExamWeek)));
       })
-      .catch(() => {});
+      .catch(() => { });
 
     setScreenHours(screenTimeTracker.getTodayScreenTimeHours());
   }, []);
@@ -543,8 +528,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
       const payload = extraOptions?.movementChoice
         ? { movementChoice: extraOptions.movementChoice }
         : extraOptions?.clarificationChoice
-        ? { clarificationChoice: extraOptions.clarificationChoice }
-        : { notes: promptText, chatHistory: recentHistory };
+          ? { clarificationChoice: extraOptions.clarificationChoice }
+          : { notes: promptText, chatHistory: recentHistory };
 
       const res = await api.generateAiCoachInsight(payload);
       const data = res?.data;
@@ -575,8 +560,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
               : undefined,
           scientificCitationNote:
             data?.scientificCitationNote &&
-            !/di luar cakupan/i.test(data.scientificCitationNote) &&
-            !/protokol keselamatan/i.test(data.scientificCitationNote)
+              !/di luar cakupan/i.test(data.scientificCitationNote) &&
+              !/protokol keselamatan/i.test(data.scientificCitationNote)
               ? data.scientificCitationNote
               : undefined,
           movementOptions:
@@ -670,145 +655,144 @@ export const CoachView: React.FC<CoachViewProps> = ({
             LEFT COLUMN (3 Cards — Hidden automatically while chatting)
             -------------------------------------------------------- */}
         {!isChatting && (
-        <div className="lg:col-span-4 space-y-5">
-          {/* CARD 1: Cerita tubuhmu hari ini */}
-          <div className="bg-white rounded-[1.75rem] p-6 shadow-xs border border-[#E8DDCF] space-y-5">
-            <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E]">
-              Cerita tubuhmu hari ini
-            </h2>
+          <div className="lg:col-span-4 space-y-5">
+            {/* CARD 1: Cerita tubuhmu hari ini */}
+            <div className="bg-white rounded-[1.75rem] p-6 shadow-xs border border-[#E8DDCF] space-y-5">
+              <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E]">
+                Cerita tubuhmu hari ini
+              </h2>
 
-            <div className="space-y-4">
-              {/* Item 1: Beban kuliah */}
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
-                  <BookOpen className="w-5 h-5" />
+              <div className="space-y-4">
+                {/* Item 1: Beban kuliah */}
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Beban kuliah</p>
+                    <p className="text-xs text-[#636B60] mt-0.5">
+                      {totalSks} SKS ({totalCourses} Matkul) &middot;{" "}
+                      {hasExamWeek ? "Pekan ujian" : "Perkuliahan aktif"}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Beban kuliah</p>
-                  <p className="text-xs text-[#636B60] mt-0.5">
-                    {totalSks} SKS ({totalCourses} Matkul) &middot;{" "}
-                    {hasExamWeek ? "Pekan ujian" : "Perkuliahan aktif"}
-                  </p>
-                </div>
-              </div>
 
-              {/* Item 2: Paparan layar */}
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
-                  <Monitor className="w-5 h-5" />
+                {/* Item 2: Paparan layar */}
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Paparan layar</p>
+                    <p className="text-xs text-[#636B60] mt-0.5">
+                      {screenHours} jam &middot; {screenHours > 8 ? "Butuh jeda aktif" : "Batas aman"}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Paparan layar</p>
-                  <p className="text-xs text-[#636B60] mt-0.5">
-                    {screenHours} jam &middot; {screenHours > 8 ? "Butuh jeda aktif" : "Batas aman"}
-                  </p>
-                </div>
-              </div>
 
-              {/* Item 3: Pemulihan tidur */}
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
-                  <Moon className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Pemulihan tidur</p>
-                  <p className="text-xs text-[#636B60] mt-0.5">
-                    {autoSleep.sleepHours} jam dari target 8 jam ({autoSleep.bedTime}&ndash;{autoSleep.wakeTime})
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* CARD 2: Sedikit lebih baik, hari ini. */}
-          <div className="bg-white rounded-[1.75rem] p-6 shadow-xs border border-[#E8DDCF] space-y-5">
-            <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E]">
-              Sedikit lebih baik, hari ini.
-            </h2>
-
-            <div className="space-y-4">
-              {/* Step 01: Active Break Recommendation (Dynamic) */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
-                  01
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
-                    {verifiedBreakCount >= 2
-                      ? "Ritme jeda aktif terjaga"
-                      : `Ambil ${2 - verifiedBreakCount} jeda aktif lagi`}
-                  </p>
-                  <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
-                    {verifiedBreakCount >= 2
-                      ? `${verifiedBreakCount} sesi peregangan terverifikasi hari ini.`
-                      : "Peregangan singkat 2 menit di sela tugas kuliah."}
-                  </p>
-                </div>
-              </div>
-
-              {/* Step 02: Movement / Screen Time Recommendation (Dynamic) */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
-                  02
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
-                    {todayMvpaMinutes >= 20 || todaySteps >= 3000
-                      ? "Target gerak harian tercapai"
-                      : screenHours > 6
-                      ? "Jauhkan layar & jalan 20 menit"
-                      : "Jalan santai 20 menit"}
-                  </p>
-                  <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
-                    {todayMvpaMinutes >= 20 || todaySteps >= 3000
-                      ? `Tercatat ${todaySteps.toLocaleString("id-ID")} langkah (${todayMvpaMinutes} menit aktif).`
-                      : "Bergerak tanpa melihat layar untuk segarkan fokus."}
-                  </p>
-                </div>
-              </div>
-
-              {/* Step 03: Sleep Recommendation (Dynamic) */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
-                  03
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
-                    {autoSleep.sleepHours >= 7.5 ? "Pertahankan jam tidurmu" : "Tidur lebih awal malam ini"}
-                  </p>
-                  <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
-                    {autoSleep.sleepHours >= 7.5
-                      ? `Durasi tidurmu ${autoSleep.sleepHours} jam — sudah di zona pemulihan ideal.`
-                      : `Tambah ${Math.max(0.5, Number((8 - autoSleep.sleepHours).toFixed(1)))} jam lagi untuk capai target 8 jam.`}
-                  </p>
+                {/* Item 3: Pemulihan tidur */}
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-2xs">
+                    <Moon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">Pemulihan tidur</p>
+                    <p className="text-xs text-[#636B60] mt-0.5">
+                      {autoSleep.sleepHours} jam dari target 8 jam ({autoSleep.bedTime}&ndash;{autoSleep.wakeTime})
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* CARD 3: Ruang aman untuk bercerita */}
-          <div className="bg-[#CFD8C4] rounded-[1.75rem] p-6 border border-[#BCC8AE] space-y-2">
-            <div className="w-7 h-7 flex items-center justify-center text-[#2F3A2E]">
-              <ShieldCheck className="w-6 h-6 stroke-[2]" />
+            {/* CARD 2: Sedikit lebih baik, hari ini. */}
+            <div className="bg-white rounded-[1.75rem] p-6 shadow-xs border border-[#E8DDCF] space-y-5">
+              <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E]">
+                Sedikit lebih baik, hari ini.
+              </h2>
+
+              <div className="space-y-4">
+                {/* Step 01: Active Break Recommendation (Dynamic) */}
+                <div className="flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                    01
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
+                      {verifiedBreakCount >= 2
+                        ? "Ritme jeda aktif terjaga"
+                        : `Ambil ${2 - verifiedBreakCount} jeda aktif lagi`}
+                    </p>
+                    <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
+                      {verifiedBreakCount >= 2
+                        ? `${verifiedBreakCount} sesi peregangan terverifikasi hari ini.`
+                        : "Peregangan singkat 2 menit di sela tugas kuliah."}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Step 02: Movement / Screen Time Recommendation (Dynamic) */}
+                <div className="flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                    02
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
+                      {todayMvpaMinutes >= 20 || todaySteps >= 3000
+                        ? "Target gerak harian tercapai"
+                        : screenHours > 6
+                          ? "Jauhkan layar & jalan 20 menit"
+                          : "Jalan santai 20 menit"}
+                    </p>
+                    <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
+                      {todayMvpaMinutes >= 20 || todaySteps >= 3000
+                        ? `Tercatat ${todaySteps.toLocaleString("id-ID")} langkah (${todayMvpaMinutes} menit aktif).`
+                        : "Bergerak tanpa melihat layar untuk segarkan fokus."}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Step 03: Sleep Recommendation (Dynamic) */}
+                <div className="flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-full bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                    03
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm text-[#2F3A2E] leading-tight">
+                      {autoSleep.sleepHours >= 7.5 ? "Pertahankan jam tidurmu" : "Tidur lebih awal malam ini"}
+                    </p>
+                    <p className="text-xs text-[#636B60] mt-0.5 leading-relaxed">
+                      {autoSleep.sleepHours >= 7.5
+                        ? `Durasi tidurmu ${autoSleep.sleepHours} jam — sudah di zona pemulihan ideal.`
+                        : `Tambah ${Math.max(0.5, Number((8 - autoSleep.sleepHours).toFixed(1)))} jam lagi untuk capai target 8 jam.`}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
-            <h3 className="font-heading font-extrabold text-sm text-[#2F3A2E] pt-0.5">
-              Ruang aman untuk bercerita
-            </h3>
-            <p className="text-xs text-[#2F3A2E] leading-relaxed">
-              AI Coach bukan diagnosis atau pengganti tenaga profesional. Saat butuh, bantuan manusia
-              selalu penting.
-            </p>
+
+            {/* CARD 3: Ruang aman untuk bercerita */}
+            <div className="bg-[#CFD8C4] rounded-[1.75rem] p-6 border border-[#BCC8AE] space-y-2">
+              <div className="w-7 h-7 flex items-center justify-center text-[#2F3A2E]">
+                <ShieldCheck className="w-6 h-6 stroke-[2]" />
+              </div>
+              <h3 className="font-heading font-extrabold text-sm text-[#2F3A2E] pt-0.5">
+                Ruang aman untuk bercerita
+              </h3>
+              <p className="text-xs text-[#2F3A2E] leading-relaxed">
+                AI Coach bukan diagnosis atau pengganti tenaga profesional. Saat butuh, bantuan manusia
+                selalu penting.
+              </p>
+            </div>
           </div>
-        </div>
         )}
 
         {/* --------------------------------------------------------
             CHAT PANEL (8 cols default, full 12 cols flush-left when chatting)
             -------------------------------------------------------- */}
         <div
-          className={`${
-            isChatting ? "lg:col-span-12" : "lg:col-span-8"
-          } w-full bg-white rounded-[1.75rem] shadow-xs border border-[#E8DDCF] overflow-hidden flex flex-col transition-all duration-300`}
+          className={`${isChatting ? "lg:col-span-12" : "lg:col-span-8"
+            } w-full bg-white rounded-[1.75rem] shadow-xs border border-[#E8DDCF] overflow-hidden flex flex-col transition-all duration-300`}
         >
           {/* Header Chat Panel (Full Width dari ujung kiri sampai kanan) */}
           <div className="bg-[#CFD8C4] px-5 sm:px-6 py-4 flex items-center justify-between border-b border-[#BCC8AE]">
@@ -817,11 +801,10 @@ export const CoachView: React.FC<CoachViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowHistoryPanel((v) => !v)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0 ${
-                    showHistoryPanel
+                  className={`w-8 h-8 rounded-full flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0 ${showHistoryPanel
                       ? "bg-[#2F3A2E] text-white"
                       : "bg-white/85 hover:bg-white text-[#2F3A2E]"
-                  }`}
+                    }`}
                   title={showHistoryPanel ? "Sembunyikan sidebar riwayat" : "Tampilkan sidebar riwayat"}
                   aria-label="Toggle sidebar riwayat"
                 >
@@ -870,19 +853,14 @@ export const CoachView: React.FC<CoachViewProps> = ({
                 <RotateCcw className="w-3.5 h-3.5 text-[#636B60]" />
                 <span>Reset</span>
               </button>
-
-              <span className="hidden sm:inline-block px-3.5 py-1.5 rounded-full bg-white/90 text-xs font-semibold text-[#2F3A2E] shadow-2xs">
-                Hari ini
-              </span>
             </div>
           </div>
 
           {/* Body Split: Left Sidebar (hanya saat fase chat) + Resize Handle + Right Chat Area */}
           <div
             ref={splitContainerRef}
-            className={`flex-1 flex flex-col md:flex-row min-h-0 ${
-              isResizingSidebar ? "select-none" : ""
-            }`}
+            className={`flex-1 flex flex-col md:flex-row min-h-0 ${isResizingSidebar ? "select-none" : ""
+              }`}
           >
             {isChatting && showHistoryPanel && (
               <>
@@ -890,393 +868,390 @@ export const CoachView: React.FC<CoachViewProps> = ({
                   style={isDesktopViewport ? { width: `${sidebarWidth}px` } : undefined}
                   className="w-full md:shrink-0 bg-[#F6F8F3] border-b md:border-b-0 border-[#E8DDCF] flex flex-col max-h-64 md:max-h-[700px]"
                 >
-                <div className="p-3.5 border-b border-[#E8DDCF] flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleResetSession}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-xs font-bold text-[#2F3A2E] flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs active:scale-[0.98]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Obrolan Baru</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowHistoryPanel(false)}
-                    className="md:hidden p-2 rounded-xl bg-white/80 hover:bg-white text-[#636B60] border border-[#E8DDCF] cursor-pointer"
-                    title="Tutup riwayat"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                  <div className="p-3.5 border-b border-[#E8DDCF] flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleResetSession}
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-xs font-bold text-[#2F3A2E] flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs active:scale-[0.98]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Obrolan Baru</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistoryPanel(false)}
+                      className="md:hidden p-2 rounded-xl bg-white/80 hover:bg-white text-[#636B60] border border-[#E8DDCF] cursor-pointer"
+                      title="Tutup riwayat"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
-                <div className="px-3.5 pt-3 pb-1.5 flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
-                    Riwayat Obrolan
-                  </span>
-                  <span className="text-[11px] font-semibold text-[#636B60]">
-                    {sessions.length}
-                  </span>
-                </div>
+                  <div className="px-3.5 pt-3 pb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
+                      Riwayat Obrolan
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#636B60]">
+                      {sessions.length}
+                    </span>
+                  </div>
 
-                <div className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
-                  {sessions.length === 0 ? (
-                    <p className="text-xs text-[#636B60] px-2 py-4 text-center leading-relaxed">
-                      Belum ada riwayat obrolan. Mulai chat untuk menyimpannya otomatis.
-                    </p>
-                  ) : (
-                    sessions.map((session) => {
-                      const isActive = session.id === activeSessionId && messages.length > 0;
-                      return (
-                        <div
-                          key={session.id}
-                          onClick={() => handleSelectHistorySession(session)}
-                          className={`group w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                            isActive
-                              ? "bg-[#E2EAD9] text-[#2F3A2E] border border-[#B8C6A9]"
-                              : "hover:bg-[#EBF0E4]/80 text-[#2F3A2E] border border-transparent"
-                          }`}
-                        >
-                          <div className="flex items-start gap-2 min-w-0 text-left">
-                            <MessageSquare className="w-3.5 h-3.5 text-[#636B60] mt-0.5 shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-[#2F3A2E] truncate">
-                                {session.title}
-                              </p>
-                              <p className="text-[10px] text-[#636B60] mt-0.5">
-                                {formatSessionDate(session.updatedAt)} · {session.messages.length} pesan
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteHistorySession(session.id, e)}
-                            className="p-1 rounded-lg text-[#636B60] md:opacity-0 md:group-hover:opacity-100 hover:text-red-600 hover:bg-red-50 transition-all shrink-0 cursor-pointer"
-                            title="Hapus riwayat ini"
+                  <div className="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
+                    {sessions.length === 0 ? (
+                      <p className="text-xs text-[#636B60] px-2 py-4 text-center leading-relaxed">
+                        Belum ada riwayat obrolan. Mulai chat untuk menyimpannya otomatis.
+                      </p>
+                    ) : (
+                      sessions.map((session) => {
+                        const isActive = session.id === activeSessionId && messages.length > 0;
+                        return (
+                          <div
+                            key={session.id}
+                            onClick={() => handleSelectHistorySession(session)}
+                            className={`group w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-all cursor-pointer ${isActive
+                                ? "bg-[#E2EAD9] text-[#2F3A2E] border border-[#B8C6A9]"
+                                : "hover:bg-[#EBF0E4]/80 text-[#2F3A2E] border border-transparent"
+                              }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </aside>
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                title="Tarik untuk ubah lebar riwayat (klik ganda untuk reset)"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setIsResizingSidebar(true);
-                }}
-                onDoubleClick={() => setSidebarWidth(272)}
-                className={`hidden md:block w-1.5 shrink-0 cursor-col-resize transition-colors border-r border-[#E8DDCF] ${
-                  isResizingSidebar
-                    ? "bg-[#7C9473]/60"
-                    : "bg-transparent hover:bg-[#9FB196]/50"
-                }`}
-              />
+                            <div className="flex items-start gap-2 min-w-0 text-left">
+                              <MessageSquare className="w-3.5 h-3.5 text-[#636B60] mt-0.5 shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#2F3A2E] truncate">
+                                  {session.title}
+                                </p>
+                                <p className="text-[10px] text-[#636B60] mt-0.5">
+                                  {formatSessionDate(session.updatedAt)} · {session.messages.length} pesan
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteHistorySession(session.id, e)}
+                              className="p-1 rounded-lg text-[#636B60] md:opacity-0 md:group-hover:opacity-100 hover:text-red-600 hover:bg-red-50 transition-all shrink-0 cursor-pointer"
+                              title="Hapus riwayat ini"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </aside>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  title="Tarik untuk ubah lebar riwayat (klik ganda untuk reset)"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsResizingSidebar(true);
+                  }}
+                  onDoubleClick={() => setSidebarWidth(272)}
+                  className={`hidden md:block w-1.5 shrink-0 cursor-col-resize transition-colors border-r border-[#E8DDCF] ${isResizingSidebar
+                      ? "bg-[#7C9473]/60"
+                      : "bg-transparent hover:bg-[#9FB196]/50"
+                    }`}
+                />
               </>
             )}
 
             {/* Main Right Chat Column */}
             <div className="flex-1 flex flex-col min-w-0">
 
-          {/* Chat Messages Body */}
-          <div
-            className={`p-6 space-y-5 flex-1 overflow-y-auto ${
-              isChatting ? "min-h-[460px] max-h-[640px]" : "max-h-[580px]"
-            }`}
-          >
-            {!isChatting ? (
-              /* Hero State */
-              <div className="py-8 px-2 sm:px-6 flex flex-col items-center justify-center text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
-                <div>
-                  <h3 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#2F3A2E]">
-                    Hai, {userName}! Apa kabar hari ini?
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#636B60] mt-1.5 max-w-md mx-auto leading-relaxed">
-                    Kenali ritme tubuh dan pikiranmu. Pilih salah satu rekomendasi topik di bawah untuk memulai sesi obrolan sehat:
-                  </p>
-                </div>
-
-                {/* Vertical Stack of Recommendation Cards (Matching Reference Screenshot) */}
-                <div className="w-full max-w-lg space-y-2.5 text-left pt-2">
-                  {CHAT_RECOMMENDATIONS.map((rec) => (
-                    <button
-                      key={rec.id}
-                      type="button"
-                      onClick={() => handleSendQuickPrompt(rec.prompt)}
-                      disabled={isTyping}
-                      className="w-full bg-white hover:bg-[#FAF6F0] border border-[#E8DDCF] hover:border-[#BCC8AE] rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3 transition-all shadow-2xs group active:scale-[0.99] disabled:opacity-50 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#CFD8C4] group-hover:bg-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 border border-[#BCC8AE] shadow-2xs transition-colors">
-                          {rec.icon}
-                        </div>
-                        <span className="text-xs sm:text-sm font-semibold text-[#2F3A2E] group-hover:text-black">
-                          {rec.prompt}
-                        </span>
-                      </div>
-                      <ArrowRight className="w-4 h-4 text-[#636B60] group-hover:text-[#2F3A2E] shrink-0 transition-colors" />
-                    </button>
-                  ))}
-                </div>
-
-                {sessions.length > 0 && (
-                  <div className="w-full max-w-lg text-left pt-2 space-y-2">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
-                        Obrolan Terakhir
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowHistoryPanel(true)}
-                        className="text-[11px] font-bold text-[#2F3A2E] hover:underline cursor-pointer"
-                      >
-                        Lihat semua ({sessions.length})
-                      </button>
+              {/* Chat Messages Body */}
+              <div
+                className={`p-6 space-y-5 flex-1 overflow-y-auto ${isChatting ? "min-h-[460px] max-h-[640px]" : "max-h-[580px]"
+                  }`}
+              >
+                {!isChatting ? (
+                  /* Hero State */
+                  <div className="py-8 px-2 sm:px-6 flex flex-col items-center justify-center text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
+                    <div>
+                      <h3 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#2F3A2E]">
+                        Hai, {userName}! Apa kabar hari ini?
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#636B60] mt-1.5 max-w-md mx-auto leading-relaxed">
+                        Kenali ritme tubuh dan pikiranmu. Pilih salah satu rekomendasi topik di bawah untuk memulai sesi obrolan sehat:
+                      </p>
                     </div>
-                    <div className="space-y-1.5">
-                      {sessions.slice(0, 3).map((session) => (
+
+                    {/* Vertical Stack of Recommendation Cards (Matching Reference Screenshot) */}
+                    <div className="w-full max-w-lg space-y-2.5 text-left pt-2">
+                      {CHAT_RECOMMENDATIONS.map((rec) => (
                         <button
-                          key={session.id}
+                          key={rec.id}
                           type="button"
-                          onClick={() => handleSelectHistorySession(session)}
-                          className="w-full bg-[#F6F8F3] hover:bg-[#E7ECE0] border border-[#DDE4D4] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                          onClick={() => handleSendQuickPrompt(rec.prompt)}
+                          disabled={isTyping}
+                          className="w-full bg-white hover:bg-[#FAF6F0] border border-[#E8DDCF] hover:border-[#BCC8AE] rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3 transition-all shadow-2xs group active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                         >
-                          <span className="text-xs font-semibold text-[#2F3A2E] truncate">
-                            {session.title}
-                          </span>
-                          <span className="text-[11px] text-[#636B60] shrink-0">
-                            {formatSessionDate(session.updatedAt)}
-                          </span>
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-[#CFD8C4] group-hover:bg-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 border border-[#BCC8AE] shadow-2xs transition-colors">
+                              {rec.icon}
+                            </div>
+                            <span className="text-xs sm:text-sm font-semibold text-[#2F3A2E] group-hover:text-black">
+                              {rec.prompt}
+                            </span>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-[#636B60] group-hover:text-[#2F3A2E] shrink-0 transition-colors" />
                         </button>
                       ))}
                     </div>
+
+                    {sessions.length > 0 && (
+                      <div className="w-full max-w-lg text-left pt-2 space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
+                            Obrolan Terakhir
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowHistoryPanel(true)}
+                            className="text-[11px] font-bold text-[#2F3A2E] hover:underline cursor-pointer"
+                          >
+                            Lihat semua ({sessions.length})
+                          </button>
+                        </div>
+                        <div className="space-y-1.5">
+                          {sessions.slice(0, 3).map((session) => (
+                            <button
+                              key={session.id}
+                              type="button"
+                              onClick={() => handleSelectHistorySession(session)}
+                              className="w-full bg-[#F6F8F3] hover:bg-[#E7ECE0] border border-[#DDE4D4] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                            >
+                              <span className="text-xs font-semibold text-[#2F3A2E] truncate">
+                                {session.title}
+                              </span>
+                              <span className="text-[11px] text-[#636B60] shrink-0">
+                                {formatSessionDate(session.updatedAt)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* Timestamp Separator */}
-                <div className="text-center">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
-                    {sessionTimestampLabel}
-                  </span>
-                </div>
+                ) : (
+                  <>
+                    {/* Timestamp Separator */}
+                    <div className="text-center">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#636B60]">
+                        {sessionTimestampLabel}
+                      </span>
+                    </div>
 
-                {/* Render Messages */}
-                {messages.map((msg, msgIdx) => {
-                  const isUser = msg.sender === "user";
-                  const isLatestCoachMsg = !isUser && msgIdx === messages.length - 1;
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex ${isUser ? "justify-end" : "justify-start"} animate-in fade-in duration-200`}
-                    >
-                      <div
-                        className={`text-sm leading-relaxed text-left ${isUser
-                          ? "bg-[#CFD8C4]/65 border border-[#BCC8AE] text-[#2F3A2E] rounded-2xl sm:rounded-3xl p-4 max-w-xl shadow-2xs whitespace-pre-line"
-                          : "bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] rounded-2xl sm:rounded-3xl p-5 max-w-3xl shadow-2xs space-y-3"
-                          }`}
-                      >
-                        {isUser ? (
-                          <div className="whitespace-pre-line">
-                            {msg.text.replace("Tiara", userName)}
-                          </div>
-                        ) : (
-                          renderCoachFormattedText(msg.text.replace("Tiara", userName))
-                        )}
+                    {/* Render Messages */}
+                    {messages.map((msg, msgIdx) => {
+                      const isUser = msg.sender === "user";
+                      const isLatestCoachMsg = !isUser && msgIdx === messages.length - 1;
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex ${isUser ? "justify-end" : "justify-start"} animate-in fade-in duration-200`}
+                        >
+                          <div
+                            className={`text-sm leading-relaxed text-left ${isUser
+                              ? "bg-[#CFD8C4]/65 border border-[#BCC8AE] text-[#2F3A2E] rounded-2xl sm:rounded-3xl p-4 max-w-xl shadow-2xs whitespace-pre-line"
+                              : "bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] rounded-2xl sm:rounded-3xl p-5 max-w-3xl shadow-2xs space-y-3"
+                              }`}
+                          >
+                            {isUser ? (
+                              <div className="whitespace-pre-line">
+                                {msg.text.replace("Tiara", userName)}
+                              </div>
+                            ) : (
+                              renderCoachFormattedText(msg.text.replace("Tiara", userName))
+                            )}
 
-                        {!isUser && msg.guidance && msg.guidance.length > 0 && (
-                          <div className="rounded-2xl bg-white/90 border border-[#E8DDCF] p-3.5 space-y-1.5">
-                            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#4C5C4E]">
-                              Langkah Panduan Terstruktur
-                            </p>
-                            <ol className="list-decimal list-inside space-y-1 text-xs sm:text-[13px] text-[#2F3A2E]">
-                              {msg.guidance.map((step, idx) => (
-                                <li key={idx}>{step}</li>
-                              ))}
-                            </ol>
-                          </div>
-                        )}
+                            {!isUser && msg.guidance && msg.guidance.length > 0 && (
+                              <div className="rounded-2xl bg-white/90 border border-[#E8DDCF] p-3.5 space-y-1.5">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#4C5C4E]">
+                                  Langkah Panduan Terstruktur
+                                </p>
+                                <ol className="list-decimal list-inside space-y-1 text-xs sm:text-[13px] text-[#2F3A2E]">
+                                  {msg.guidance.map((step, idx) => (
+                                    <li key={idx}>{step}</li>
+                                  ))}
+                                </ol>
+                              </div>
+                            )}
 
-                        {!isUser && !msg.escalationFlag && (() => {
-                          const combinedActionText = [
-                            msg.text,
-                            ...(msg.guidance ?? []),
-                          ].join(" ");
-                          const actionRoute = inferCoachActionRoute(combinedActionText);
-                          if (!actionRoute) return null;
-                          const canNavigate =
-                            (actionRoute.target === "activity" && Boolean(onNavigateToActivity)) ||
-                            (actionRoute.target === "vision" && Boolean(onNavigateToVision)) ||
-                            (actionRoute.target === "focus" && Boolean(onNavigateToFocus));
-                          if (!canNavigate) return null;
+                            {!isUser && !msg.escalationFlag && (() => {
+                              const combinedActionText = [
+                                msg.text,
+                                ...(msg.guidance ?? []),
+                              ].join(" ");
+                              const actionRoute = inferCoachActionRoute(combinedActionText);
+                              if (!actionRoute) return null;
+                              const canNavigate =
+                                (actionRoute.target === "activity" && Boolean(onNavigateToActivity)) ||
+                                (actionRoute.target === "vision" && Boolean(onNavigateToVision)) ||
+                                (actionRoute.target === "focus" && Boolean(onNavigateToFocus));
+                              if (!canNavigate) return null;
 
-                          const buildActivityGuidance = (): CoachGuidancePayload => {
-                            const extractedSteps =
-                              msg.guidance && msg.guidance.length > 0
-                                ? msg.guidance
-                                : msg.text
+                              const buildActivityGuidance = (): CoachGuidancePayload => {
+                                const extractedSteps =
+                                  msg.guidance && msg.guidance.length > 0
+                                    ? msg.guidance
+                                    : msg.text
+                                      .split(/\n+/)
+                                      .map((line) => line.trim())
+                                      .filter((line) => /^\d+\.\s+/.test(line))
+                                      .map((line) => line.replace(/^\d+\.\s+/, "").trim());
+
+                                const fallbackSteps = [
+                                  "Tekan tombol 'Aktifkan sensor HP' di bawah lalu simpan ponsel di saku atau pegang sambil berjalan.",
+                                  "Mulai dengan jalan santai 2–3 menit sebagai pemanasan, lalu lanjutkan dengan tempo stabil 10–15 menit.",
+                                  "Akhiri dengan pendinginan 2 menit dan minum air putih agar pemulihan optimal.",
+                                ];
+
+                                const firstLine =
+                                  msg.text
                                     .split(/\n+/)
-                                    .map((line) => line.trim())
-                                    .filter((line) => /^\d+\.\s+/.test(line))
-                                    .map((line) => line.replace(/^\d+\.\s+/, "").trim());
+                                    .map((l) => l.trim())
+                                    .find((l) => l && !/^\d+\.\s+/.test(l)) ?? actionRoute.label;
 
-                            const fallbackSteps = [
-                              "Tekan tombol 'Aktifkan sensor HP' di bawah lalu simpan ponsel di saku atau pegang sambil berjalan.",
-                              "Mulai dengan jalan santai 2–3 menit sebagai pemanasan, lalu lanjutkan dengan tempo stabil 10–15 menit.",
-                              "Akhiri dengan pendinginan 2 menit dan minum air putih agar pemulihan optimal.",
-                            ];
+                                return {
+                                  title: firstLine.length > 80 ? `${firstLine.slice(0, 80)}...` : firstLine,
+                                  summary: "Ikuti langkah rekomendasi AI Coach sambil menyalakan sensor langkah di bawah.",
+                                  steps: extractedSteps.length > 0 ? extractedSteps : fallbackSteps,
+                                };
+                              };
 
-                            const firstLine =
-                              msg.text
-                                .split(/\n+/)
-                                .map((l) => l.trim())
-                                .find((l) => l && !/^\d+\.\s+/.test(l)) ?? actionRoute.label;
-
-                            return {
-                              title: firstLine.length > 80 ? `${firstLine.slice(0, 80)}...` : firstLine,
-                              summary: "Ikuti langkah rekomendasi AI Coach sambil menyalakan sensor langkah di bawah.",
-                              steps: extractedSteps.length > 0 ? extractedSteps : fallbackSteps,
-                            };
-                          };
-
-                          return (
-                            <div className="pt-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (actionRoute.target === "activity") {
-                                    onNavigateToActivity?.(
-                                      actionRoute.subTab ?? "pedometer",
-                                      buildActivityGuidance()
-                                    );
-                                  } else if (actionRoute.target === "vision") {
-                                    onNavigateToVision?.(actionRoute.presetStretch);
-                                  } else {
-                                    onNavigateToFocus?.();
-                                  }
-                                }}
-                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#2F3A2E] hover:bg-[#3F4E3E] text-white text-xs font-bold transition-all cursor-pointer shadow-2xs"
-                              >
-                                <span>{actionRoute.label}</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          );
-                        })()}
-
-                        {!isUser && isLatestCoachMsg && msg.clarificationOptions && msg.clarificationOptions.length > 0 && (
-                          <div className="pt-1 flex flex-wrap gap-2">
-                            {msg.clarificationOptions.map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                disabled={isTyping}
-                                onClick={() =>
-                                  void sendMessageToBackendCoach(`${opt.id}. ${opt.label}`, {
-                                    clarificationChoice: opt.id,
-                                  })
-                                }
-                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#CFD8C4]/60 border border-[#DDD0C1] hover:border-[#BCC8AE] text-xs font-bold text-[#2F3A2E] transition-all cursor-pointer disabled:opacity-50"
-                              >
-                                {opt.id}. {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {!isUser && isLatestCoachMsg && msg.movementOptions && msg.movementOptions.length > 0 && (
-                          <div className="pt-1 space-y-1.5">
-                            <p className="text-[11px] font-bold text-[#636B60]">
-                              Pilih alternatif gerakan untuk lihat panduan langkahnya:
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              {msg.movementOptions.map((opt, idx) => {
-                                const letter = String.fromCharCode(65 + idx);
-                                return (
+                              return (
+                                <div className="pt-1">
                                   <button
-                                    key={opt}
+                                    type="button"
+                                    onClick={() => {
+                                      if (actionRoute.target === "activity") {
+                                        onNavigateToActivity?.(
+                                          actionRoute.subTab ?? "pedometer",
+                                          buildActivityGuidance()
+                                        );
+                                      } else if (actionRoute.target === "vision") {
+                                        onNavigateToVision?.(actionRoute.presetStretch);
+                                      } else {
+                                        onNavigateToFocus?.();
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#2F3A2E] hover:bg-[#3F4E3E] text-white text-xs font-bold transition-all cursor-pointer shadow-2xs"
+                                  >
+                                    <span>{actionRoute.label}</span>
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })()}
+
+                            {!isUser && isLatestCoachMsg && msg.clarificationOptions && msg.clarificationOptions.length > 0 && (
+                              <div className="pt-1 flex flex-wrap gap-2">
+                                {msg.clarificationOptions.map((opt) => (
+                                  <button
+                                    key={opt.id}
                                     type="button"
                                     disabled={isTyping}
                                     onClick={() =>
-                                      void sendMessageToBackendCoach(opt, {
-                                        movementChoice: letter,
+                                      void sendMessageToBackendCoach(`${opt.id}. ${opt.label}`, {
+                                        clarificationChoice: opt.id,
                                       })
                                     }
-                                    className="px-3 py-1.5 rounded-full bg-white hover:bg-[#CFD8C4] border border-[#DDD0C1] hover:border-[#BCC8AE] text-xs font-bold text-[#2F3A2E] transition-all cursor-pointer disabled:opacity-50"
+                                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#CFD8C4]/60 border border-[#DDD0C1] hover:border-[#BCC8AE] text-xs font-bold text-[#2F3A2E] transition-all cursor-pointer disabled:opacity-50"
                                   >
-                                    {letter}. {opt}
+                                    {opt.id}. {opt.label}
                                   </button>
-                                );
-                              })}
-                            </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {!isUser && isLatestCoachMsg && msg.movementOptions && msg.movementOptions.length > 0 && (
+                              <div className="pt-1 space-y-1.5">
+                                <p className="text-[11px] font-bold text-[#636B60]">
+                                  Pilih alternatif gerakan untuk lihat panduan langkahnya:
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {msg.movementOptions.map((opt, idx) => {
+                                    const letter = String.fromCharCode(65 + idx);
+                                    return (
+                                      <button
+                                        key={opt}
+                                        type="button"
+                                        disabled={isTyping}
+                                        onClick={() =>
+                                          void sendMessageToBackendCoach(opt, {
+                                            movementChoice: letter,
+                                          })
+                                        }
+                                        className="px-3 py-1.5 rounded-full bg-white hover:bg-[#CFD8C4] border border-[#DDD0C1] hover:border-[#BCC8AE] text-xs font-bold text-[#2F3A2E] transition-all cursor-pointer disabled:opacity-50"
+                                      >
+                                        {letter}. {opt}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
                           </div>
-                        )}
+                        </div>
+                      );
+                    })}
 
+                    {/* Typing Indicator (+ pesan cold-start HF Space jika > 3.5 detik) */}
+                    {isTyping && (
+                      <div className="flex justify-start">
+                        <div className="bg-[#FAF6F0] border border-[#E8DDCF] rounded-2xl px-4 py-3 flex items-center gap-2.5 shadow-2xs">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse" />
+                            <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-150" />
+                            <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-300" />
+                          </div>
+                          {isColdStartNotice && (
+                            <span className="text-xs font-medium text-[#636B60]">
+                              AI sedang bangun (±30 detik), mohon tunggu sebentar...
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-
-                {/* Typing Indicator (+ pesan cold-start HF Space jika > 3.5 detik) */}
-                {isTyping && (
-                  <div className="flex justify-start">
-                    <div className="bg-[#FAF6F0] border border-[#E8DDCF] rounded-2xl px-4 py-3 flex items-center gap-2.5 shadow-2xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse" />
-                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-150" />
-                        <span className="w-2 h-2 rounded-full bg-[#746252] animate-pulse delay-300" />
-                      </div>
-                      {isColdStartNotice && (
-                        <span className="text-xs font-medium text-[#636B60]">
-                          AI sedang bangun (±30 detik), mohon tunggu sebentar...
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                    )}
+                    <div ref={chatEndRef} />
+                  </>
                 )}
-                <div ref={chatEndRef} />
-              </>
-            )}
-          </div>
+              </div>
 
-          {/* Chat Input Bar */}
-          <div className="px-6 pb-6 pt-2 border-t border-[#E8DDCF]">
-            <form
-              onSubmit={handleSendMessage}
-              className="flex items-center gap-2 bg-white rounded-full border border-[#E8DDCF] pl-5 pr-2 py-2 focus-within:border-[#4A3B2C] transition-colors shadow-2xs"
-            >
-              <input
-                type="text"
-                maxLength={500}
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ceritakan yang sedang kamu rasakan..."
-                className="flex-1 bg-transparent text-xs sm:text-sm text-[#2F3A2E] placeholder-[#636B60] focus:outline-none"
-              />
-              {inputText.length >= 400 && (
-                <span className="text-[10px] font-semibold text-[#636B60] shrink-0">
-                  {inputText.length}/500
-                </span>
-              )}
-              <button
-                type="submit"
-                disabled={!inputText.trim() || isTyping}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] flex items-center justify-center transition-colors active:scale-95 shrink-0 disabled:opacity-40"
-                title="Kirim pesan"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-            <p className="text-[10px] text-[#636B60] text-center mt-2">
-              CampusFlow AI Coach &amp; skor PSS-4 bukan alat diagnosis medis/psikologis dan bukan pengganti tenaga profesional.
-            </p>
-          </div>
-          </div>
+              {/* Chat Input Bar */}
+              <div className="px-6 pb-6 pt-2 border-t border-[#E8DDCF]">
+                <form
+                  onSubmit={handleSendMessage}
+                  className="flex items-center gap-2 bg-white rounded-full border border-[#E8DDCF] pl-5 pr-2 py-2 focus-within:border-[#4A3B2C] transition-colors shadow-2xs"
+                >
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    placeholder="Ceritakan yang sedang kamu rasakan..."
+                    className="flex-1 bg-transparent text-xs sm:text-sm text-[#2F3A2E] placeholder-[#636B60] focus:outline-none"
+                  />
+                  {inputText.length >= 400 && (
+                    <span className="text-[10px] font-semibold text-[#636B60] shrink-0">
+                      {inputText.length}/500
+                    </span>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={!inputText.trim() || isTyping}
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] flex items-center justify-center transition-colors active:scale-95 shrink-0 disabled:opacity-40"
+                    title="Kirim pesan"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+                <p className="text-[10px] text-[#636B60] text-center mt-2">
+                  CampusFlow AI Coach &amp; skor PSS-4 bukan alat diagnosis medis/psikologis dan bukan pengganti tenaga profesional.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </div>

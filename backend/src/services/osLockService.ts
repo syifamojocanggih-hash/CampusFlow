@@ -1,8 +1,12 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { getLocalDateKey } from "../../../shared/date/localDate.ts";
+import { getLocalDateKey, getLocalDayUtcRange } from "../../../shared/date/localDate.ts";
 import { allowedCorsOrigins, env } from "../config/env.ts";
+import {
+  queryOsBootHistoryToday,
+  type OsBootHistorySummary,
+} from "./osEventLogParser.ts";
 
 function resolveDefaultFrontendUrl(): string {
   const candidate = env.FRONTEND_URL || allowedCorsOrigins[0];
@@ -27,6 +31,7 @@ export interface OsScreenTimeState {
   idleThresholdSeconds: number;
   trackingMode: "OS_LEVEL";
   platform: NodeJS.Platform;
+  bootHistory?: OsBootHistorySummary;
 }
 
 export interface OsLockState {
@@ -169,6 +174,16 @@ class OsLockService {
   private lastScreenTimePersistMs = 0;
   private screenTimeInterval: ReturnType<typeof setInterval> | null = null;
   private isPollingIdle = false;
+  private bootHistory: OsBootHistorySummary = {
+    supported: process.platform === "win32",
+    sourceLabel:
+      process.platform === "win32" ? "Windows System Event Log" : "Real-Time OS Idle Sensor",
+    historyActiveSeconds: 0,
+    sessionsToday: [],
+    lastBootIso: null,
+  };
+  private lastBootHistoryFetchMs = 0;
+  private bootHistoryPromise: Promise<OsBootHistorySummary> | null = null;
 
   constructor() {
     this.loadPersistedScreenTime();
@@ -219,11 +234,46 @@ class OsLockService {
     if (this.screenTimeInterval) return;
 
     this.lastScreenTimeTickMs = Date.now();
+    // Sinkronkan riwayat nyala laptop hari ini dari OS Event Log saat startup
+    void this.refreshBootHistory(true);
+
     // Di Windows, PowerShell startup sedikit lebih berat sehingga interval 6 detik menjaga CPU tetap ringan
     const intervalMs = process.platform === "win32" ? 6000 : 3000;
     this.screenTimeInterval = setInterval(() => {
       void this.tickOsScreenTime();
     }, intervalMs);
+  }
+
+  async refreshBootHistory(force = false): Promise<OsBootHistorySummary> {
+    if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) {
+      return this.bootHistory;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastBootHistoryFetchMs < 5 * 60_000) {
+      return this.bootHistory;
+    }
+    if (this.bootHistoryPromise) {
+      return this.bootHistoryPromise;
+    }
+
+    const todayKey = getLocalTodayDateKey();
+    const { startUtc } = getLocalDayUtcRange(todayKey, env.APP_TIMEZONE);
+
+    this.bootHistoryPromise = queryOsBootHistoryToday(startUtc, env.APP_TIMEZONE)
+      .then((summary) => {
+        this.bootHistory = summary;
+        this.lastBootHistoryFetchMs = Date.now();
+        if (summary.historyActiveSeconds > this.osActiveSecondsToday) {
+          this.osActiveSecondsToday = summary.historyActiveSeconds;
+          this.persistScreenTime(true);
+        }
+        return summary;
+      })
+      .finally(() => {
+        this.bootHistoryPromise = null;
+      });
+
+    return this.bootHistoryPromise;
   }
 
   private async queryOsIdleSeconds(): Promise<number> {
@@ -305,6 +355,11 @@ public class IdleTime {
       if (this.screenTimeDateKey !== todayKey) {
         this.screenTimeDateKey = todayKey;
         this.osActiveSecondsToday = 0;
+        this.lastBootHistoryFetchMs = 0;
+      }
+
+      if (now - this.lastBootHistoryFetchMs >= 5 * 60_000) {
+        void this.refreshBootHistory(false);
       }
 
       const elapsedSeconds = Math.max(0, Math.round((now - this.lastScreenTimeTickMs) / 1000));
@@ -352,6 +407,7 @@ public class IdleTime {
       idleThresholdSeconds: OS_IDLE_THRESHOLD_SECONDS,
       trackingMode: "OS_LEVEL",
       platform: process.platform,
+      bootHistory: this.bootHistory,
     };
   }
 

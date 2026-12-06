@@ -159,4 +159,42 @@ describe("VisionGuard — Zero Continuous Camera Lifecycle", () => {
     ).toBeInTheDocument();
     expect(trackStopSpy).not.toHaveBeenCalled();
   });
+
+  it("mengunci gerakan peregangan sesuai arahan AI Coach (lockToPreset=true) dan membebaskan pilihan saat mode manual", async () => {
+    vi.useRealTimers();
+
+    const { rerender } = render(
+      <VisionGuard
+        forceBreakLock={true}
+        initialStretch="NECK_LATERAL_STRETCH"
+        lockToPreset={true}
+      />
+    );
+
+    expect(await screen.findByText(/Arahan AI Coach · Terkunci/i)).toBeInTheDocument();
+    expect(screen.getByText(/Prosedur: Lateral Neck Stretch/i)).toBeInTheDocument();
+    expect(screen.getByText(/Indeks Pemulihan: \+11 Poin/i)).toBeInTheDocument();
+
+    const chestBtnLocked = screen.getByRole("button", { name: /Buka Dada & Bahu/i });
+    expect(chestBtnLocked).toBeDisabled();
+    fireEvent.click(chestBtnLocked);
+    // Tetap terkunci di Lateral Neck Stretch
+    expect(screen.getByText(/Prosedur: Lateral Neck Stretch/i)).toBeInTheDocument();
+
+    // Saat dibuka lewat tombol manual (lockToPreset=false), user bebas memilih gerakan lain
+    rerender(
+      <VisionGuard
+        forceBreakLock={true}
+        initialStretch="OVERHEAD_STRETCH"
+        lockToPreset={false}
+      />
+    );
+    expect(screen.queryByText(/Arahan AI Coach · Terkunci/i)).not.toBeInTheDocument();
+
+    const chestBtnManual = screen.getByRole("button", { name: /Buka Dada & Bahu/i });
+    expect(chestBtnManual).not.toBeDisabled();
+    fireEvent.click(chestBtnManual);
+    expect(screen.getByText(/Prosedur: Chest Opener \(W-Stretch\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Indeks Pemulihan: \+12 Poin/i)).toBeInTheDocument();
+  });
 });

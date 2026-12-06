@@ -54,16 +54,17 @@ export async function recalculateTodayBurnoutLog(
 
   const dayOfWeek = getLocalDayOfWeek(dateStr, tz);
 
-  const [todaySchedules, verifiedBreakCount, existingLog, wellbeingLog] = await Promise.all([
+  const [todaySchedules, verifiedBreaks, existingLog, wellbeingLog] = await Promise.all([
     prisma.academicSchedule.findMany({
       where: { userId, dayOfWeek },
     }),
-    prisma.activeBreakSession.count({
+    prisma.activeBreakSession.findMany({
       where: {
         userId,
         startTime: { gte: localDayStart, lt: localDayEnd },
         poseVerified: true,
       },
+      select: { poseType: true },
     }),
     prisma.dailyFussionLog.findUnique({
       where: {
@@ -82,6 +83,9 @@ export async function recalculateTodayBurnoutLog(
       },
     }),
   ]);
+
+  const verifiedBreakCount = verifiedBreaks.length;
+  const verifiedPoseTypes = verifiedBreaks.map((b) => b.poseType);
 
   const totalScreenTimeMins = existingLog?.totalScreenTimeMins ?? 0;
   const totalScreenHours = totalScreenTimeMins / 60.0;
@@ -102,7 +106,8 @@ export async function recalculateTodayBurnoutLog(
     sleepHours,
     verifiedBreakCount,
     dateStr,
-    tz
+    tz,
+    verifiedPoseTypes
   );
 
   let updatedLog;

@@ -48,19 +48,90 @@ interface ElectronSleepBridge {
 
 class AutoSleepTracker {
   private record: AutoSleepRecordDTO;
+  private activeUserId: string | null = null;
   private listeners = new Set<(record: AutoSleepRecordDTO) => void>();
   private isStarted = false;
   private lastActivityWriteMs = 0;
   private cleanupElectronListener: (() => void) | null = null;
 
   constructor() {
+    this.activeUserId = this.readStoredUserId();
     this.record = this.loadOrDetectInitialRecord();
     this.handleUserActivity = this.handleUserActivity.bind(this);
     this.handleVisibilityOrWake = this.handleVisibilityOrWake.bind(this);
   }
 
+  private readStoredUserId(): string | null {
+    if (typeof localStorage === "undefined") return null;
+    try {
+      const raw = localStorage.getItem("cf_user_profile");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { id?: string };
+      return typeof parsed?.id === "string" && parsed.id ? parsed.id : null;
+    } catch {
+      return null;
+    }
+  }
+
   private getTodayStorageKey(dateStr = getLocalTodayDateString()): string {
-    return `${AUTO_SLEEP_RECORD_PREFIX}${dateStr}`;
+    if (this.activeUserId) {
+      return `${AUTO_SLEEP_RECORD_PREFIX}${this.activeUserId}_${dateStr}`;
+    }
+    return `${AUTO_SLEEP_RECORD_PREFIX}anon_${dateStr}`;
+  }
+
+  private clearLegacyGlobalSleepKeys() {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const todayStr = getLocalTodayDateString();
+      localStorage.removeItem(`${AUTO_SLEEP_RECORD_PREFIX}${todayStr}`);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  setActiveUser(userId: string | null) {
+    const normalized = userId && userId.trim() ? userId.trim() : null;
+    if (normalized === this.activeUserId && normalized !== null) {
+      return;
+    }
+    this.activeUserId = normalized;
+    this.clearLegacyGlobalSleepKeys();
+
+    if (!normalized) {
+      this.record = this.createUnrecordedRecord(getLocalTodayDateString());
+      this.notify();
+      return;
+    }
+
+    this.record = this.loadOrDetectInitialRecord();
+    this.notify();
+
+    if (this.record.sleepHours === 0) {
+      void this.hydrateFromBackend(normalized);
+    }
+  }
+
+  private async hydrateFromBackend(expectedUserId: string) {
+    const token = api.getToken();
+    if (!token || token.startsWith("mock-jwt-")) return;
+    try {
+      const res = await api.getTodayWellbeing();
+      if (this.activeUserId !== expectedUserId) return;
+      const log = res?.data?.log as { sleepHours?: number } | null | undefined;
+      if (log && typeof log.sleepHours === "number" && log.sleepHours > 0 && this.record.sleepHours === 0) {
+        const hydrated = computeAutoSleepFromWindow({
+          logDate: getLocalTodayDateString(),
+          sleepHours: log.sleepHours,
+          sleepLatencyMins: 0,
+          source: "MANUAL_OVERRIDE",
+          isConfirmed: true,
+        });
+        this.setRecord(hydrated, false);
+      }
+    } catch {
+      // ignore offline error
+    }
   }
 
   private createUnrecordedRecord(dateStr: string): AutoSleepRecordDTO {
@@ -142,26 +213,11 @@ class AutoSleepTracker {
     this.isStarted = true;
 
     this.evaluateOvernightGap(Date.now());
-    if (this.record.sleepHours > 0) {
+    if (this.record.sleepHours > 0 && this.activeUserId) {
       void this.syncWithBackend(this.record);
-    } else {
+    } else if (this.activeUserId) {
       // Muat dari MySQL jika user sudah check-in/mencatat tidur hari ini di perangkat lain
-      void api
-        .getTodayWellbeing()
-        .then((res) => {
-          const log = res?.data?.log as { sleepHours?: number } | null | undefined;
-          if (log && typeof log.sleepHours === "number" && log.sleepHours > 0 && this.record.sleepHours === 0) {
-            const hydrated = computeAutoSleepFromWindow({
-              logDate: getLocalTodayDateString(),
-              sleepHours: log.sleepHours,
-              sleepLatencyMins: 0,
-              source: "MANUAL_OVERRIDE",
-              isConfirmed: true,
-            });
-            this.setRecord(hydrated, false);
-          }
-        })
-        .catch(() => {});
+      void this.hydrateFromBackend(this.activeUserId);
     }
 
     window.addEventListener("pointerdown", this.handleUserActivity, { passive: true });
@@ -283,7 +339,9 @@ class AutoSleepTracker {
   }
 
   private async syncWithBackend(rec: AutoSleepRecordDTO) {
-    if (rec.sleepHours <= 0) return;
+    if (rec.sleepHours <= 0 || !this.activeUserId) return;
+    const token = api.getToken();
+    if (!token || token.startsWith("mock-jwt-")) return;
     try {
       await api.syncAutoSleep({
         logDate: rec.logDate,

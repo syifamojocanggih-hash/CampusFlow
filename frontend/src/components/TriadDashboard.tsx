@@ -12,10 +12,10 @@ import {
   UploadCloud,
   FileText,
   Trash2,
-  Sparkles,
   SlidersHorizontal,
   CheckCircle2,
   AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import {
   AreaChart,
@@ -31,11 +31,10 @@ import {
   type ExtractedKrsCourse,
   type DayOfWeekIndonesian,
 } from "@/lib/krsPdfClient";
-import { useOsScreenTime } from "@/utils/screenTimeTracker";
+import { screenTimeTracker, useOsScreenTime } from "@/utils/screenTimeTracker";
 import {
   autoSleepTracker,
   useAutoSleep,
-  getSleepSourceLabel,
   getSleepClinicalMeta,
 } from "@/utils/autoSleepTracker";
 import {
@@ -78,6 +77,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   const osScreenTime = useOsScreenTime();
   const screenTimeHours = osScreenTime.totalHours;
   const [verifiedBreakCount, setVerifiedBreakCount] = useState<number>(0);
+  const [verifiedPoseTypes, setVerifiedPoseTypes] = useState<string[] | null>(null);
   const [isKrsModalOpen, setIsKrsModalOpen] = useState<boolean>(false);
   const [krsModalTab, setKrsModalTab] = useState<"upload" | "manual" | "manage">("upload");
   const [isExtractingPdf, setIsExtractingPdf] = useState<boolean>(false);
@@ -98,6 +98,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   // Auto-Sleep Inspector & Simulator Modal States
   const isValidHHMM = (v?: string) => Boolean(v && /^\d{1,2}:\d{2}$/.test(v));
   const [isSleepModalOpen, setIsSleepModalOpen] = useState<boolean>(false);
+  const [isScreenTimeModalOpen, setIsScreenTimeModalOpen] = useState<boolean>(false);
+  const [isRefreshingOsHistory, setIsRefreshingOsHistory] = useState<boolean>(false);
   const [customBedTime, setCustomBedTime] = useState<string>(
     isValidHHMM(autoSleep.bedTime) ? autoSleep.bedTime : "23:00"
   );
@@ -187,6 +189,14 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
         if (typeof res.data?.verifiedCount === "number") {
           setVerifiedBreakCount(res.data.verifiedCount);
         }
+        if (Array.isArray(res.data?.items)) {
+          const verifiedTypes = (
+            res.data.items as Array<{ poseVerified?: boolean; poseType?: string }>
+          )
+            .filter((item) => item.poseVerified)
+            .map((item) => item.poseType || "OVERHEAD_STRETCH");
+          setVerifiedPoseTypes(verifiedTypes);
+        }
       })
       .catch(() => {});
 
@@ -223,6 +233,19 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
 
   useEffect(() => {
     refreshDashboardFromDb();
+
+    const handleBreakCompleted = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ poseType?: string }>).detail;
+      const completedPose = detail?.poseType || "OVERHEAD_STRETCH";
+      setVerifiedBreakCount((prev) => prev + 1);
+      setVerifiedPoseTypes((prev) => (prev ? [...prev, completedPose] : [completedPose]));
+      setTimeout(() => refreshDashboardFromDb(), 400);
+    };
+
+    window.addEventListener("campusflow:active-break-completed", handleBreakCompleted);
+    return () => {
+      window.removeEventListener("campusflow:active-break-completed", handleBreakCompleted);
+    };
   }, []);
 
   // Filter jadwal kuliah untuk perhitungan Burnout Hari Ini & tampilan kartu Jadwal
@@ -253,10 +276,13 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
     return calculateBurnoutRiskIndex(
       scheduleInputs,
       screenTimeHours,
-      sleepHours,
-      verifiedBreakCount
+      sleepHours > 0 ? sleepHours : undefined,
+      verifiedBreakCount,
+      undefined,
+      undefined,
+      verifiedPoseTypes
     );
-  }, [scheduleInputs, screenTimeHours, sleepHours, verifiedBreakCount]);
+  }, [scheduleInputs, screenTimeHours, sleepHours, verifiedBreakCount, verifiedPoseTypes]);
 
   const {
     academicLoadScore,
@@ -273,7 +299,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       void api
         .calculateBurnout({
           totalScreenTimeMins: Math.max(0, Math.round(screenTimeHours * 60)),
-          sleepHours,
+          sleepHours: sleepHours > 0 ? sleepHours : 7.0,
         })
         .catch(() => {});
     }, 600);
@@ -967,10 +993,19 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           </h3>
         </div>
 
-        {/* Card 2: Screen Time (OS-Level System Idle & Activity Tracker) */}
+        {/* Card 2: Screen Time (OS-Level System Idle & Activity Tracker + Event Log History) */}
         <div
-          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full"
-          title="Melacak seluruh aktivitas Layar OS (tetap berjalan saat pindah tab atau buka aplikasi lain seperti VS Code/Word/PDF)"
+          onClick={() => setIsScreenTimeModalOpen(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsScreenTimeModalOpen(true);
+            }
+          }}
+          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] hover:border-[#CFD8C4] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full cursor-pointer group"
+          title="Klik untuk melihat detail Waktu Layar & Riwayat Nyala Laptop (OS Event Log)"
         >
           <svg
             aria-hidden="true"
@@ -980,13 +1015,16 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <circle cx="84" cy="86" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
             <circle cx="84" cy="86" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
           </svg>
-          <div className="relative z-10 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
-              <Monitor className="w-[18px] h-[18px] text-[#2F3A2E]" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
+                <Monitor className="w-[18px] h-[18px] text-[#2F3A2E]" />
+              </div>
+              <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] leading-tight">
+                Waktu Layar
+              </p>
             </div>
-            <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] leading-tight">
-              Waktu Layar
-            </p>
+            <SlidersHorizontal className="w-4 h-4 text-[#636B60] group-hover:text-[#2F3A2E] transition-colors shrink-0" />
           </div>
           <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {screenTimeHours}
@@ -1025,7 +1063,28 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 Tidur Semalam
               </p>
             </div>
-            <SlidersHorizontal className="w-4 h-4 text-[#636B60] group-hover:text-[#2F3A2E] transition-colors shrink-0" />
+            <span
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                sleepHours <= 0
+                  ? "bg-orange-50 border border-orange-200 text-orange-600 group-hover:bg-orange-100"
+                  : "text-[#636B60] group-hover:text-[#2F3A2E] group-hover:bg-[#FAF6F0]"
+              }`}
+              title={
+                sleepHours <= 0
+                  ? "Atur jam tidurmu terlebih dahulu agar deteksi tidur & burnout akurat"
+                  : "Atur atau lihat detail deteksi jam tidur"
+              }
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {sleepHours <= 0 && (
+                <>
+                  <span className="animate-ping absolute -top-1 -right-1 w-4 h-4 rounded-full bg-orange-400 opacity-60 pointer-events-none" />
+                  <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-orange-500 text-white font-extrabold text-[10px] leading-none flex items-center justify-center absolute -top-1 -right-1 ring-2 ring-[#FDFBF8] shadow-xs">
+                    !
+                  </span>
+                </>
+              )}
+            </span>
           </div>
           <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {sleepHours}
@@ -1075,11 +1134,29 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                   </h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsKrsModalOpen(true)}
-                  className="text-xs font-bold text-[#2F3A2E] bg-[#FAF6F0] hover:bg-[#CFD8C4] px-3 py-1.5 rounded-full border border-[#E8DDCF] flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                  title={
+                    schedules.length === 0
+                      ? "Isi jadwal KRS terlebih dahulu agar perhitungan beban akademik & Burnout Index lebih akurat"
+                      : "Kelola jadwal kuliah (KRS)"
+                  }
+                  className={`relative text-xs font-bold px-3 py-1.5 rounded-full border flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+                    schedules.length === 0
+                      ? "text-orange-700 bg-orange-50 hover:bg-orange-100 border-orange-200"
+                      : "text-[#2F3A2E] bg-[#FAF6F0] hover:bg-[#CFD8C4] border-[#E8DDCF]"
+                  }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Tambah / Edit KRS
+                  <span>Tambah / Edit KRS</span>
+                  {schedules.length === 0 && (
+                    <span aria-hidden="true" className="contents">
+                      <span className="animate-ping absolute -top-1 -right-1 w-4 h-4 rounded-full bg-orange-400 opacity-60 pointer-events-none" />
+                      <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-orange-500 text-white font-extrabold text-[10px] leading-none flex items-center justify-center absolute -top-1 -right-1 ring-2 ring-[#FDFBF8] shadow-xs">
+                        !
+                      </span>
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -1732,239 +1809,423 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       {/* ========================================================
           6. AUTO-SLEEP INSPECTOR & PASSIVE WAKEUP SIMULATOR MODAL
           ======================================================== */}
-      {isSleepModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#E8DDCF] space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E8DDCF]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#CFD8C4] border border-[#BCC8AE] flex items-center justify-center text-[#2F3A2E] shadow-2xs">
-                  <Moon className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-heading font-extrabold text-base text-[#2F3A2E]">
-                      Deteksi Jam Tidur Otomatis
+      {isSleepModalOpen && (() => {
+        const parseTimelinePct = (hhmm: string): number | null => {
+          const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || "").trim());
+          if (!m) return null;
+          const h = Number(m[1]);
+          const min = Number(m[2]);
+          if (h > 23 || min > 59) return null;
+          const offsetMins = h >= 18 ? (h - 21) * 60 + min : (h + 3) * 60 + min;
+          return Math.min(100, Math.max(0, (offsetMins / 720) * 100));
+        };
+        const startPct = autoSleep.sleepHours > 0 ? parseTimelinePct(autoSleep.bedTime) : null;
+        const endPct = autoSleep.sleepHours > 0 ? parseTimelinePct(autoSleep.wakeTime) : null;
+        const barLeft = startPct !== null && endPct !== null ? Math.min(startPct, endPct) : 0;
+        const barWidth =
+          startPct !== null && endPct !== null ? Math.max(0, endPct - startPct) : 0;
+        const formattedSleepHours = Number(autoSleep.sleepHours || 0)
+          .toFixed(1)
+          .replace(".", ",");
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+            <div className="bg-[#FDFBF8] rounded-[2rem] max-w-[500px] w-full p-6 sm:p-7 shadow-2xl border border-[#E8DDCF] space-y-6 max-h-[92vh] overflow-y-auto">
+              {/* Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4]/75 border border-[#BCC8AE]/60 flex items-center justify-center text-[#2F3A2E] shrink-0">
+                    <Moon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-extrabold text-xl text-[#2F3A2E] leading-tight">
+                      Deteksi Jam Tidur
                     </h3>
-                    <span
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${sleepClinicalMeta.badgeStyle}`}
-                    >
-                      {sleepClinicalMeta.label}
-                    </span>
+                    <p className="text-xs text-[#636B60] mt-0.5">
+                      Otomatis dari inaktivitas layar malam
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#636B60]">
-                    Inaktivitas Layar Malam &amp; Sensor OS PowerMonitor
-                  </p>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSleepModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Live Detection Breakdown */}
-            <div className="rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[#636B60] flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#2F3A2E]" />
-                  Sumber Deteksi:
-                </span>
-                <span className="font-extrabold text-[#2F3A2E] bg-white px-2.5 py-0.5 rounded-full border border-[#E8DDCF]">
-                  {getSleepSourceLabel(autoSleep.source)}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-2.5 rounded-xl bg-white border border-[#E8DDCF]">
-                  <span className="text-[10px] text-[#636B60] block">Terakhir Aktif Malam</span>
-                  <strong className="font-mono font-extrabold text-sm text-[#2F3A2E]">
-                    {autoSleep.bedTime}
-                  </strong>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white border border-[#E8DDCF]">
-                  <span className="text-[10px] text-[#636B60] block">Pertama Aktif Pagi</span>
-                  <strong className="font-mono font-extrabold text-sm text-[#2F3A2E]">
-                    {autoSleep.wakeTime}
-                  </strong>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#E8DDCF]/35 border border-[#CFD8C4]">
-                  <span className="text-[10px] text-[#2F3A2E]/75 block">Tidur Bersih</span>
-                  <strong className="font-heading font-extrabold text-sm text-[#2F3A2E]">
-                    {autoSleep.sleepHours} Jam
-                  </strong>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-[#636B60] pt-1 border-t border-[#E8DDCF]">
-                <span>
-                  Jeda Inaktivitas: <strong>{autoSleep.rawInactiveHours}j</strong> (Latency{" "}
-                  <strong>-{autoSleep.sleepLatencyMins}m</strong>)
-                </span>
-                <span>
-                  Kontribusi Recovery: <strong className="text-[#2F3A2E]">+{autoSleep.recoveryPoints}/40 Poin</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* 1-Click Preset Wakeup Simulations */}
-            <div className="space-y-2">
-              <p className="text-xs font-extrabold text-[#2F3A2E]">
-                Uji Simulasi Deteksi Otomatis (1-Klik):
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void autoSleepTracker.simulateSleepWindow(
-                      "02:15",
-                      "06:30",
-                      "OVERNIGHT_INACTIVITY",
-                      15
-                    );
-                  }}
-                  className="p-2.5 rounded-xl bg-[#FAF6F0] hover:bg-[#FAF6F0] border border-[#CFD8C4] text-left transition-all cursor-pointer"
-                >
-                  <div className="text-[11px] font-extrabold text-[#2F3A2E]">
-                    Begadang Tugas
-                  </div>
-                  <div className="text-[10px] font-mono text-[#2F3A2E] mt-0.5">
-                    02:15 &rarr; 06:30 (4.0j)
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void autoSleepTracker.simulateSleepWindow(
-                      "00:30",
-                      "06:30",
-                      "OVERNIGHT_INACTIVITY",
-                      15
-                    );
-                  }}
-                  className="p-2.5 rounded-xl bg-[#FAF6F0] hover:bg-[#CFD8C4]/50 border border-[#E8DDCF] text-left transition-all cursor-pointer"
-                >
-                  <div className="text-[11px] font-extrabold text-[#2F3A2E]">
-                    Defisit Ringan
-                  </div>
-                  <div className="text-[10px] font-mono text-[#2F3A2E] mt-0.5">
-                    00:30 &rarr; 06:30 (5.8j)
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void autoSleepTracker.simulateSleepWindow(
-                      "23:00",
-                      "06:45",
-                      "OS_POWER_MONITOR",
-                      15
-                    );
-                  }}
-                  className="p-2.5 rounded-xl bg-[#FAF6F0] hover:bg-[#CFD8C4]/60 border border-[#CFD8C4] text-left transition-all cursor-pointer"
-                >
-                  <div className="text-[11px] font-extrabold text-[#2F3A2E]">
-                    Tidur Optimal
-                  </div>
-                  <div className="text-[10px] font-mono text-[#2F3A2E] mt-0.5">
-                    23:00 &rarr; 06:45 (7.5j)
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Custom Window Simulation / Correction */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void autoSleepTracker.simulateSleepWindow(
-                  customBedTime,
-                  customWakeTime,
-                  "OVERNIGHT_INACTIVITY",
-                  Number(customLatencyMins) || 0
-                );
-                setIsSleepModalOpen(false);
-              }}
-              className="space-y-3 pt-2 border-t border-[#E8DDCF]"
-            >
-              <p className="text-xs font-extrabold text-[#2F3A2E]">
-                Kustomisasi Jendela Inaktivitas Malam:
-              </p>
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-[10px] font-bold text-[#636B60] mb-1">
-                    Layar Mati (Malam)
-                  </label>
-                  <input
-                    type="time"
-                    value={customBedTime}
-                    onChange={(e) => setCustomBedTime(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-[#FAF6F0] border border-[#E8DDCF] rounded-xl text-[#2F3A2E]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-[#636B60] mb-1">
-                    Layar Aktif (Pagi)
-                  </label>
-                  <input
-                    type="time"
-                    value={customWakeTime}
-                    onChange={(e) => setCustomWakeTime(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-[#FAF6F0] border border-[#E8DDCF] rounded-xl text-[#2F3A2E]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-[#636B60] mb-1">
-                    Latency (Menit)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={120}
-                    value={customLatencyMins}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === "") {
-                        setCustomLatencyMins("");
-                        return;
-                      }
-                      const parsed = Number(raw.replace(/^0+(?=\d)/, ""));
-                      if (Number.isFinite(parsed)) {
-                        setCustomLatencyMins(Math.min(120, Math.max(0, parsed)));
-                      }
-                    }}
-                    onBlur={() => {
-                      if (customLatencyMins === "") setCustomLatencyMins(0);
-                    }}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-[#FAF6F0] border border-[#E8DDCF] rounded-xl text-[#2F3A2E]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsSleepModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#636B60] hover:text-[#2F3A2E] transition-colors cursor-pointer"
+                  aria-label="Tutup modal deteksi jam tidur"
+                  className="w-10 h-10 rounded-full bg-[#FAF6F0] hover:bg-[#EFE8DB] border border-[#E8DDCF]/70 text-[#2F3A2E] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Hero Sleep Summary Card */}
+              <div className="rounded-[1.6rem] bg-[#FAF6F0] border border-[#ECE5DA] p-5 space-y-4">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-medium text-[#636B60] block">
+                      Tidur bersih
+                    </span>
+                    <div className="flex items-baseline gap-1.5 mt-1">
+                      <span className="font-heading font-extrabold text-5xl tracking-tight text-[#2F3A2E] leading-none">
+                        {formattedSleepHours}
+                      </span>
+                      <span className="text-xl font-semibold text-[#2F3A2E]">jam</span>
+                    </div>
+                  </div>
+                  <span className="px-4 py-1.5 rounded-full bg-[#2F3A2E] text-white text-xs font-bold tracking-tight shrink-0 mb-1">
+                    {sleepClinicalMeta.label}
+                  </span>
+                </div>
+
+                {/* Sleep Timeline Bar (21:00 - 09:00) */}
+                <div className="space-y-2 pt-1">
+                  <div className="relative h-2.5 w-full rounded-full bg-[#E5E0D5] overflow-hidden">
+                    {barWidth > 0 && (
+                      <div
+                        className="absolute top-0 bottom-0 rounded-full bg-[#2F3A2E] transition-all duration-300"
+                        style={{ left: `${barLeft}%`, width: `${barWidth}%` }}
+                      />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[#636B60] tabular-nums">
+                    <span>21:00</span>
+                    <span>00:00</span>
+                    <span>03:00</span>
+                    <span>06:00</span>
+                    <span>09:00</span>
+                  </div>
+                </div>
+
+                {/* 3 Metric Sub-Cards */}
+                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                  <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
+                    <span className="text-[11px] text-[#636B60] block leading-snug">
+                      Terakhir aktif malam
+                    </span>
+                    <strong className="font-heading font-extrabold text-lg text-[#2F3A2E] block mt-1 tabular-nums">
+                      {autoSleep.bedTime}
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
+                    <span className="text-[11px] text-[#636B60] block leading-snug">
+                      Pertama aktif pagi
+                    </span>
+                    <strong className="font-heading font-extrabold text-lg text-[#2F3A2E] block mt-1 tabular-nums">
+                      {autoSleep.wakeTime}
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
+                    <span className="text-[11px] text-[#636B60] block leading-snug">
+                      Kontribusi recovery
+                    </span>
+                    <div className="mt-1 tabular-nums">
+                      <strong className="font-heading font-extrabold text-lg text-[#2F3A2E]">
+                        +{autoSleep.recoveryPoints}
+                      </strong>
+                      <span className="text-xs font-semibold text-[#636B60]">/40</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Coba simulasi */}
+              <div className="space-y-2.5">
+                <p className="text-sm font-bold text-[#2F3A2E]">Coba simulasi</p>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void autoSleepTracker.simulateSleepWindow(
+                        "02:15",
+                        "06:30",
+                        "OVERNIGHT_INACTIVITY",
+                        15
+                      );
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-white hover:bg-[#FAF6F0] border border-[#E8DDCF] hover:border-[#CFD8C4] text-left transition-all cursor-pointer"
+                  >
+                    <div className="text-sm font-bold text-[#2F3A2E]">Begadang</div>
+                    <div className="text-xs text-[#636B60] mt-0.5">4,0 jam</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void autoSleepTracker.simulateSleepWindow(
+                        "00:30",
+                        "06:30",
+                        "OVERNIGHT_INACTIVITY",
+                        15
+                      );
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-white hover:bg-[#FAF6F0] border border-[#E8DDCF] hover:border-[#CFD8C4] text-left transition-all cursor-pointer"
+                  >
+                    <div className="text-sm font-bold text-[#2F3A2E]">Defisit</div>
+                    <div className="text-xs text-[#636B60] mt-0.5">5,8 jam</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void autoSleepTracker.simulateSleepWindow(
+                        "23:00",
+                        "06:45",
+                        "OS_POWER_MONITOR",
+                        15
+                      );
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-white hover:bg-[#FAF6F0] border border-[#E8DDCF] hover:border-[#CFD8C4] text-left transition-all cursor-pointer"
+                  >
+                    <div className="text-sm font-bold text-[#2F3A2E]">Optimal</div>
+                    <div className="text-xs text-[#636B60] mt-0.5">7,5 jam</div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Atur manual */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void autoSleepTracker.simulateSleepWindow(
+                    customBedTime,
+                    customWakeTime,
+                    "OVERNIGHT_INACTIVITY",
+                    Number(customLatencyMins) || 0
+                  );
+                  setIsSleepModalOpen(false);
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-2.5">
+                  <p className="text-sm font-bold text-[#2F3A2E]">Atur manual</p>
+                  <div className="grid grid-cols-12 gap-2.5">
+                    <div className="col-span-5">
+                      <label className="block text-xs font-medium text-[#636B60] mb-1.5">
+                        Layar mati
+                      </label>
+                      <input
+                        type="time"
+                        value={customBedTime}
+                        onChange={(e) => setCustomBedTime(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
+                      />
+                    </div>
+                    <div className="col-span-4">
+                      <label className="block text-xs font-medium text-[#636B60] mb-1.5">
+                        Layar aktif
+                      </label>
+                      <input
+                        type="time"
+                        value={customWakeTime}
+                        onChange={(e) => setCustomWakeTime(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <label className="block text-xs font-medium text-[#636B60] mb-1.5 truncate">
+                        Latensi (menit)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={customLatencyMins}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === "") {
+                            setCustomLatencyMins("");
+                            return;
+                          }
+                          const parsed = Number(raw.replace(/^0+(?=\d)/, ""));
+                          if (Number.isFinite(parsed)) {
+                            setCustomLatencyMins(Math.min(120, Math.max(0, parsed)));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (customLatencyMins === "") setCustomLatencyMins(0);
+                        }}
+                        className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Actions */}
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSleepModalOpen(false)}
+                    className="px-5 py-2.5 rounded-2xl text-sm font-semibold text-[#636B60] hover:text-[#2F3A2E] transition-colors cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 rounded-2xl text-sm font-bold bg-[#2F3A2E] hover:bg-[#232C22] text-white transition-colors shadow-xs cursor-pointer"
+                  >
+                    Terapkan &amp; Sinkronkan
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ========================================================
+          7. OS SCREEN TIME & POWER EVENT LOG INSPECTOR MODAL
+          ======================================================== */}
+      {isScreenTimeModalOpen && (() => {
+        const bootHistory = osScreenTime.bootHistory;
+        const sessions = bootHistory?.sessionsToday ?? [];
+        const historyHours = bootHistory
+          ? Number((bootHistory.historyActiveSeconds / 3600).toFixed(2))
+          : 0;
+        const formattedHours = Number(screenTimeHours || 0)
+          .toFixed(2)
+          .replace(".", ",");
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+            <div className="bg-[#FDFBF8] rounded-[2rem] max-w-[500px] w-full p-6 sm:p-7 shadow-2xl border border-[#E8DDCF] space-y-5 max-h-[92vh] overflow-y-auto">
+              {/* Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4]/75 border border-[#BCC8AE]/60 flex items-center justify-center text-[#2F3A2E] shrink-0">
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-extrabold text-xl text-[#2F3A2E] leading-tight">
+                      Waktu Layar &amp; Log Nyala OS
+                    </h3>
+                    <p className="text-xs text-[#636B60] mt-0.5">
+                      Sensor Idle OS Real-Time + {bootHistory?.sourceLabel || "OS Event Log"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsScreenTimeModalOpen(false)}
+                  aria-label="Tutup modal detail waktu layar"
+                  className="w-10 h-10 rounded-full bg-[#FAF6F0] hover:bg-[#EFE8DB] border border-[#E8DDCF]/70 text-[#2F3A2E] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Hero Summary */}
+              <div className="rounded-[1.6rem] bg-[#FAF6F0] border border-[#ECE5DA] p-5 space-y-4">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-medium text-[#636B60] block">
+                      Total waktu layar hari ini
+                    </span>
+                    <div className="flex items-baseline gap-1.5 mt-1">
+                      <span className="font-heading font-extrabold text-5xl tracking-tight text-[#2F3A2E] leading-none">
+                        {formattedHours}
+                      </span>
+                      <span className="text-xl font-semibold text-[#2F3A2E]">jam</span>
+                    </div>
+                    <p className="text-[11px] font-mono text-[#636B60] mt-1">
+                      Durasi tepat: {osScreenTime.formattedHMS}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 mb-1 ${
+                      osScreenTime.isOsActive
+                        ? "bg-[#2F3A2E] text-white"
+                        : "bg-[#E8DDCF] text-[#2F3A2E]"
+                    }`}
+                  >
+                    {osScreenTime.isOsActive
+                      ? "OS Aktif"
+                      : `Idle ${Math.floor(osScreenTime.osIdleSeconds / 60)}m`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
+                    <span className="text-[11px] text-[#636B60] block">
+                      Log nyala laptop hari ini
+                    </span>
+                    <strong className="font-heading font-extrabold text-lg text-[#2F3A2E] block mt-1 tabular-nums">
+                      {historyHours.toFixed(2).replace(".", ",")} jam
+                    </strong>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
+                    <span className="text-[11px] text-[#636B60] block">
+                      Status idle keyboard/mouse
+                    </span>
+                    <strong className="font-heading font-extrabold text-lg text-[#2F3A2E] block mt-1 tabular-nums">
+                      {osScreenTime.osIdleSeconds}d <span className="text-xs font-medium text-[#636B60]">/ 180d</span>
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Session List from Windows Event Log */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[#2F3A2E]">
+                    Riwayat Nyala Laptop Hari Ini ({sessions.length} Sesi)
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isRefreshingOsHistory}
+                    onClick={async () => {
+                      setIsRefreshingOsHistory(true);
+                      try {
+                        await screenTimeTracker.refreshBootHistory();
+                      } finally {
+                        setIsRefreshingOsHistory(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] border border-[#E8DDCF] text-xs font-bold text-[#2F3A2E] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOsHistory ? "animate-spin" : ""}`} />
+                    <span>Segarkan Log OS</span>
+                  </button>
+                </div>
+
+                {sessions.length > 0 ? (
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {sessions.map((s, idx) => (
+                      <div
+                        key={`${s.startIso}-${idx}`}
+                        className="rounded-2xl bg-white border border-[#E8DDCF] px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-[#2F3A2E] tabular-nums">
+                            {s.startLabel} &ndash; {s.endLabel}
+                          </div>
+                          <div className="text-[11px] text-[#636B60]">{s.startSource}</div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-[#FAF6F0] border border-[#E8DDCF] font-mono font-bold text-[#2F3A2E] shrink-0">
+                          {s.durationMinutes} mnt
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] p-3.5 text-xs text-[#636B60] leading-relaxed">
+                    {bootHistory?.supported === false
+                      ? "Log event nyala OS otomatis tersedia di host Windows; saat ini memakai sensor idle real-time."
+                      : "Belum ada catatan transisi Boot / Wake / Logon hari ini dari Event Log Windows (atau laptop sudah menyala sejak kemarin sebelum 00:00)."}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsScreenTimeModalOpen(false)}
+                  className="px-5 py-2.5 rounded-2xl text-sm font-bold bg-[#2F3A2E] hover:bg-[#232C22] text-white transition-colors cursor-pointer"
                 >
                   Tutup
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Terapkan &amp; Sinkronkan</span>
-                </button>
               </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

@@ -166,3 +166,37 @@ test("selectPrimaryUserPose locks to foreground centered user over background by
   assert.equal(result.primaryIndex, 1); // Foreground user is locked!
 });
 
+test("evaluatePostureFrame enforces arm visibility & uses 3D worldLandmarks when provided", () => {
+  const upright = createMockLandmarks();
+  const calibrator = new BaselineCalibrator(1);
+  calibrator.addFrame(upright);
+  const baseline = calibrator.finalize()!;
+
+  const lowVisArms = createMockLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.38, y: 0.28, visibility: 0.9 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.62, y: 0.28, visibility: 0.9 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.39, y: 0.12, visibility: 0.2 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.61, y: 0.12, visibility: 0.95 },
+  });
+  const lowVisEval = evaluatePostureFrame(lowVisArms, baseline);
+  assert.equal(lowVisEval.armsVisible, false);
+  assert.equal(lowVisEval.isOverheadStretchValid, false);
+
+  const foreshortened2d = createMockLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: 0.3, y: 0.32 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: 0.45, y: 0.25 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.7, y: 0.32 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.55, y: 0.25 },
+  });
+  const world3d = createMockLandmarks({
+    [POSE_LANDMARK_INDICES.LEFT_SHOULDER]: { x: -0.2, y: 0, z: 0 },
+    [POSE_LANDMARK_INDICES.LEFT_ELBOW]: { x: -0.2, y: -0.25, z: -0.05 },
+    [POSE_LANDMARK_INDICES.LEFT_WRIST]: { x: -0.2, y: -0.5, z: -0.1 },
+    [POSE_LANDMARK_INDICES.RIGHT_SHOULDER]: { x: 0.2, y: 0, z: 0 },
+    [POSE_LANDMARK_INDICES.RIGHT_ELBOW]: { x: 0.2, y: -0.25, z: -0.05 },
+    [POSE_LANDMARK_INDICES.RIGHT_WRIST]: { x: 0.2, y: -0.5, z: -0.1 },
+  });
+  assert.equal(evaluatePostureFrame(foreshortened2d, baseline).isOverheadStretchValid, false);
+  assert.equal(evaluatePostureFrame(foreshortened2d, baseline, world3d).isOverheadStretchValid, true);
+});
+

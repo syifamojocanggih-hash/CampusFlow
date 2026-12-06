@@ -30,6 +30,23 @@ export function formatScreenTimeHMS(totalSeconds: number): string {
   return `${m}m ${String(s).padStart(2, "0")}d`;
 }
 
+export interface OsPowerSession {
+  startIso: string;
+  endIso: string | null;
+  startLabel: string;
+  endLabel: string;
+  durationMinutes: number;
+  startSource: string;
+}
+
+export interface OsBootHistorySummary {
+  supported: boolean;
+  sourceLabel: string;
+  historyActiveSeconds: number;
+  sessionsToday: OsPowerSession[];
+  lastBootIso: string | null;
+}
+
 export interface OsScreenTimeTelemetry {
   totalSeconds: number;
   totalMinutes: number;
@@ -38,6 +55,7 @@ export interface OsScreenTimeTelemetry {
   osIdleSeconds: number;
   isOsActive: boolean;
   trackingMode: "OS_LEVEL" | "CROSS_APP_CONTINUOUS";
+  bootHistory?: OsBootHistorySummary;
 }
 
 class ScreenTimeTracker {
@@ -47,6 +65,7 @@ class ScreenTimeTracker {
   private osIdleSeconds = 0;
   private isOsActive = true;
   private trackingMode: "OS_LEVEL" | "CROSS_APP_CONTINUOUS" = "OS_LEVEL";
+  private bootHistory: OsBootHistorySummary | undefined = undefined;
   private listeners = new Set<(telemetry: OsScreenTimeTelemetry) => void>();
 
   constructor() {
@@ -69,8 +88,10 @@ class ScreenTimeTracker {
     this.localIntervalId = window.setInterval(this.tickLocal, 1000);
 
     // Sinkronkan dengan sensor kernel OS di backend setiap 3 detik
-    void this.syncWithOsDaemon();
-    this.osSyncIntervalId = window.setInterval(this.syncWithOsDaemon, 3000);
+    void this.syncWithOsDaemon(false);
+    this.osSyncIntervalId = window.setInterval(() => {
+      void this.syncWithOsDaemon(false);
+    }, 3000);
   }
 
   stop() {
@@ -110,7 +131,11 @@ class ScreenTimeTracker {
     this.notify();
   }
 
-  private async syncWithOsDaemon() {
+  async refreshBootHistory(): Promise<void> {
+    await this.syncWithOsDaemon(true);
+  }
+
+  private async syncWithOsDaemon(forceRefreshHistory = false) {
     const currentLocalSeconds = this.getTodayScreenTimeSeconds();
 
     try {
@@ -122,8 +147,9 @@ class ScreenTimeTracker {
         }
       }
 
+      const historyParam = forceRefreshHistory ? "&refreshHistory=1" : "";
       const res = await fetch(
-        `${BASE_URL}/os-lock/screentime?clientSeconds=${currentLocalSeconds}`,
+        `${BASE_URL}/os-lock/screentime?clientSeconds=${currentLocalSeconds}${historyParam}`,
         { headers }
       );
       if (res.ok) {
@@ -132,12 +158,16 @@ class ScreenTimeTracker {
             osActiveSeconds?: number;
             osIdleSeconds?: number;
             isOsActive?: boolean;
+            bootHistory?: OsBootHistorySummary;
           };
         };
         if (json.data && typeof json.data.osActiveSeconds === "number") {
           this.trackingMode = "OS_LEVEL";
           this.osIdleSeconds = Number(json.data.osIdleSeconds ?? 0);
           this.isOsActive = Boolean(json.data.isOsActive ?? true);
+          if (json.data.bootHistory) {
+            this.bootHistory = json.data.bootHistory;
+          }
 
           const authoritativeSeconds = Math.max(
             currentLocalSeconds,
@@ -190,6 +220,7 @@ class ScreenTimeTracker {
       osIdleSeconds: this.osIdleSeconds,
       isOsActive: this.isOsActive,
       trackingMode: this.trackingMode,
+      bootHistory: this.bootHistory,
     };
   }
 

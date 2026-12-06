@@ -1,6 +1,6 @@
 import { Router, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { BURNOUT_CONSTANTS } from "../../../shared/contracts/index.ts";
+import { getStretchProtocolMeta } from "../../../shared/vision/poseHeuristics.ts";
 import {
   getLocalDateKey,
   getLocalDayUtcRange,
@@ -59,9 +59,10 @@ activeBreakRouter.post(
         });
       }
 
-      // Sinkronkan DailyFussionLog hari terkait agar Recovery Score (+10 poin) langsung tercermin
+      // Sinkronkan DailyFussionLog hari terkait agar Recovery Score sesuai jenis peregangan langsung tercermin
       const tz = await getUserTimeZone(userId);
       const updatedBurnout = await recalculateTodayBurnoutLog(userId, startDateTime, tz);
+      const stretchMeta = getStretchProtocolMeta(parsed.poseType);
       invalidateUserReadCache(userId);
 
       sendSuccess(
@@ -69,9 +70,9 @@ activeBreakRouter.post(
         {
           ...session,
           xpAwarded: parsed.poseVerified ? 15 : 0,
-          recoveryPointsAdded: parsed.poseVerified
-            ? BURNOUT_CONSTANTS.ACTIVE_BREAK_SCORE_PER_SESSION
-            : 0,
+          recoveryPointsAdded: parsed.poseVerified ? stretchMeta.recoveryIndexPoints : 0,
+          burnoutReliefPointsAdded: parsed.poseVerified ? stretchMeta.burnoutReliefPoints : 0,
+          stretchMeta,
           updatedBurnout,
         },
         201
@@ -105,7 +106,12 @@ activeBreakRouter.get(
         orderBy: { startTime: "desc" },
       });
 
-      const verifiedCount = sessions.filter((s) => s.poseVerified).length;
+      const verifiedSessions = sessions.filter((s) => s.poseVerified);
+      const verifiedCount = verifiedSessions.length;
+      const totalRecoveryPoints = verifiedSessions.reduce(
+        (sum, s) => sum + getStretchProtocolMeta(s.poseType).recoveryIndexPoints,
+        0
+      );
       const totalDurationMins = Number(
         sessions.reduce((sum, s) => sum + s.durationMins, 0).toFixed(2)
       );
@@ -115,7 +121,7 @@ activeBreakRouter.get(
         totalSessions: sessions.length,
         verifiedCount,
         totalDurationMins,
-        totalRecoveryPoints: verifiedCount * BURNOUT_CONSTANTS.ACTIVE_BREAK_SCORE_PER_SESSION,
+        totalRecoveryPoints,
         items: sessions,
       });
     } catch (error) {
@@ -148,13 +154,18 @@ activeBreakRouter.get(
         orderBy: { startTime: "desc" },
       });
 
-      const verifiedCount = sessions.filter((s) => s.poseVerified).length;
+      const verifiedSessions = sessions.filter((s) => s.poseVerified);
+      const verifiedCount = verifiedSessions.length;
+      const totalRecoveryPoints = verifiedSessions.reduce(
+        (sum, s) => sum + getStretchProtocolMeta(s.poseType).recoveryIndexPoints,
+        0
+      );
 
       sendSuccess(res, {
         days,
         totalSessions: sessions.length,
         verifiedCount,
-        totalRecoveryPoints: verifiedCount * BURNOUT_CONSTANTS.ACTIVE_BREAK_SCORE_PER_SESSION,
+        totalRecoveryPoints,
         items: sessions,
       });
     } catch (error) {

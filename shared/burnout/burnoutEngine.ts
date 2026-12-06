@@ -7,6 +7,7 @@ import {
   type ExamEscalationTier,
 } from "../contracts/index.ts";
 import { formatCalendarDateKey, getLocalDateKey } from "../date/localDate.ts";
+import { getStretchProtocolMeta } from "../vision/poseHeuristics.ts";
 
 export {
   BURNOUT_CONSTANTS,
@@ -154,23 +155,29 @@ export function calculateScreenTimeFatigue(
 }
 
 /**
- * Menghitung Recovery Score (RS) terukur (0-40 tidur + 10 per Active Break terverifikasi).
+ * Menghitung Recovery Score (RS) terukur (0-40 tidur + indeks pemulihan per jenis peregangan Active Break terverifikasi).
  */
 export function calculateRecoveryScore(
   sleepHours: number | null | undefined,
-  verifiedBreakCount: number | null | undefined
+  verifiedBreakCount: number | null | undefined,
+  verifiedPoseTypes?: readonly (string | null | undefined)[] | null
 ): number {
   const safeSleep = sanitizeDailyHours(
     sleepHours,
     BURNOUT_CONSTANTS.DEFAULT_MISSING_SLEEP_HOURS
   );
-  const safeBreaks = toFiniteNonNegative(verifiedBreakCount, 0);
   const sleepScore = Math.min(
     BURNOUT_CONSTANTS.SLEEP_RECOVERY_MAX_SCORE,
     (safeSleep / BURNOUT_CONSTANTS.IDEAL_SLEEP_HOURS) *
       BURNOUT_CONSTANTS.SLEEP_RECOVERY_MAX_SCORE
   );
-  const breakScore = safeBreaks * BURNOUT_CONSTANTS.ACTIVE_BREAK_SCORE_PER_SESSION;
+  const breakScore = Array.isArray(verifiedPoseTypes)
+    ? verifiedPoseTypes.reduce(
+        (sum, poseType) => sum + getStretchProtocolMeta(poseType).recoveryIndexPoints,
+        0
+      )
+    : toFiniteNonNegative(verifiedBreakCount, 0) *
+      BURNOUT_CONSTANTS.ACTIVE_BREAK_SCORE_PER_SESSION;
   return Number((sleepScore + breakScore).toFixed(2));
 }
 
@@ -224,7 +231,8 @@ export function calculateBurnoutRiskIndex(
   sleepHours: number | null | undefined,
   verifiedBreakCount: number | null | undefined,
   currentDate: Date | string = new Date(),
-  timeZone?: string
+  timeZone?: string,
+  verifiedPoseTypes?: readonly (string | null | undefined)[] | null
 ): BurnoutCalculationResult {
   const safeScreenHours = sanitizeDailyHours(totalScreenTimeHours, 0);
   const safeSleepHours = sanitizeDailyHours(
@@ -235,7 +243,11 @@ export function calculateBurnoutRiskIndex(
 
   const academicLoadScore = calculateAcademicLoadScore(schedules, currentDate, timeZone);
   const screenFatigueScore = calculateScreenTimeFatigue(safeScreenHours);
-  const recoveryScore = calculateRecoveryScore(safeSleepHours, safeBreakCount);
+  const recoveryScore = calculateRecoveryScore(
+    safeSleepHours,
+    safeBreakCount,
+    verifiedPoseTypes
+  );
 
   const academicStrain = Math.min(
     BURNOUT_CONSTANTS.ACADEMIC_STRAIN_CAP,
@@ -254,10 +266,13 @@ export function calculateBurnoutRiskIndex(
   );
 
   // Redam efektivitas breakRelief secara proporsional terhadap keparahan defisit tidur
-  const rawBreakRelief = Math.min(
-    BURNOUT_CONSTANTS.BREAK_RELIEF_CAP,
-    safeBreakCount * BURNOUT_CONSTANTS.BREAK_RELIEF_PER_SESSION
-  );
+  const rawBreakSum = Array.isArray(verifiedPoseTypes)
+    ? verifiedPoseTypes.reduce(
+        (sum, poseType) => sum + getStretchProtocolMeta(poseType).burnoutReliefPoints,
+        0
+      )
+    : safeBreakCount * BURNOUT_CONSTANTS.BREAK_RELIEF_PER_SESSION;
+  const rawBreakRelief = Math.min(BURNOUT_CONSTANTS.BREAK_RELIEF_CAP, rawBreakSum);
   const deficitRatio =
     BURNOUT_CONSTANTS.SLEEP_DEFICIT_CAP > 0
       ? sleepDeficitStrain / BURNOUT_CONSTANTS.SLEEP_DEFICIT_CAP

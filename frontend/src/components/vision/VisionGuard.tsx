@@ -88,6 +88,8 @@ interface VisionGuardProps {
   lockReason?: string;
   isStrictOsLock?: boolean;
   initialStretch?: ActiveBreakStretchType;
+  /** Jika true (diarahkan dari AI Coach), sesi Active Break terkunci hanya pada `initialStretch` dan tidak bisa diganti ke gerakan lain. */
+  lockToPreset?: boolean;
 }
 
 const DEFAULT_BREAK_BASELINE: PostureBaseline = {
@@ -123,6 +125,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   lockReason,
   isStrictOsLock: _isStrictOsLock = false,
   initialStretch,
+  lockToPreset = false,
 }) => {
   const osLockState = useOsScreenLock();
   // DOM References
@@ -200,12 +203,18 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
       setSelectedStretch(initialStretch);
       selectedStretchRef.current = initialStretch;
     }
-  }, [initialStretch]);
+  }, [initialStretch, lockToPreset]);
   useEffect(() => {
     selectedStretchRef.current = selectedStretch;
     repHoldRef.current = 0;
+    missedHoldTicksRef.current = 0;
     setCurrentRepHoldSeconds(0);
   }, [selectedStretch]);
+
+  const handleSelectStretch = (stretchId: ActiveBreakStretchType) => {
+    if (lockToPreset) return;
+    setSelectedStretch(stretchId);
+  };
 
   const activeStretchProtocol =
     ACTIVE_BREAK_STRETCH_PROTOCOLS.find((p) => p.id === selectedStretch) ??
@@ -239,6 +248,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   }, []);
 
   const repHoldRef = useRef<number>(0);
+  const missedHoldTicksRef = useRef<number>(0);
   const breakRepsRef = useRef<number>(0);
   const standAwayRef = useRef<number>(0);
   const hasCompletedBreakRef = useRef<boolean>(false);
@@ -256,6 +266,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     }
     if ((forceBreakLock || osLockState.isLocked) && !isBreakLocked && !hasCompletedBreakRef.current) {
       repHoldRef.current = 0;
+      missedHoldTicksRef.current = 0;
       breakRepsRef.current = 0;
       standAwayRef.current = 0;
       pickNextPetChat();
@@ -672,7 +683,11 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
               // 2. Monitoring or Break Mode branch (uses DEFAULT_BREAK_BASELINE fallback if locked before calibration)
               else if (baselineRef.current || isBreakLockedRef.current) {
                 const currentBaseline = baselineRef.current ?? DEFAULT_BREAK_BASELINE;
-                const evalResult = evaluatePostureFrame(rawLandmarks, currentBaseline);
+                const worldLandmarks =
+                  (results.worldLandmarks?.[primarySelection.primaryIndex] as
+                    | NormalizedLandmark[]
+                    | undefined) ?? null;
+                const evalResult = evaluatePostureFrame(rawLandmarks, currentBaseline, worldLandmarks);
                 const smoothedMetrics = smootherRef.current.smooth(evalResult.metrics);
                 const finalEval: PostureEvaluationResult = {
                   ...evalResult,
@@ -718,6 +733,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
             if (baselineRef.current || isBreakLockedRef.current) {
               const absentEval: PostureEvaluationResult = {
                 isPresent: false,
+                armsVisible: false,
                 isSlouching: false,
                 isTooClose: false,
                 isLeaningAsymmetric: false,
@@ -747,6 +763,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     (customReason?: string) => {
       hasCompletedBreakRef.current = false;
       repHoldRef.current = 0;
+      missedHoldTicksRef.current = 0;
       breakRepsRef.current = 0;
       standAwayRef.current = 0;
       sittingSecondsRef.current = sittingLimitSeconds;
@@ -886,6 +903,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
       // Option A: Selected Upper-Body Stretch hold (primary verification procedure)
       if (isStretchPoseValid(ps, selectedStretchRef.current)) {
+        missedHoldTicksRef.current = 0;
         setIsHoldingStretch(true);
         const nextHold = Number((repHoldRef.current + 0.1).toFixed(1));
         if (nextHold >= targetHoldSeconds) {
@@ -907,6 +925,15 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
         }
       } else {
         setIsHoldingStretch(false);
+        // Beri toleransi flicker kamera 1 detik (10 tick x 100ms), lalu reset progress tahan jika pose terputus
+        if (repHoldRef.current > 0) {
+          missedHoldTicksRef.current += 1;
+          if (missedHoldTicksRef.current >= 10) {
+            repHoldRef.current = 0;
+            missedHoldTicksRef.current = 0;
+            setCurrentRepHoldSeconds(0);
+          }
+        }
       }
 
       // Option B: Standing up while visibly detected by camera (never unlocks if person is absent)
@@ -936,6 +963,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     isBreakLockedRef.current = false;
     hasCompletedBreakRef.current = true;
     repHoldRef.current = 0;
+    missedHoldTicksRef.current = 0;
     breakRepsRef.current = 0;
     standAwayRef.current = 0;
     sittingSecondsRef.current = 0;
@@ -986,7 +1014,11 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     try {
       const prev = Number(localStorage.getItem("campusflow_verified_breaks") || 0);
       localStorage.setItem("campusflow_verified_breaks", String(prev + 1));
-      window.dispatchEvent(new CustomEvent("campusflow:active-break-completed", { detail: { count: prev + 1 } }));
+      window.dispatchEvent(
+        new CustomEvent("campusflow:active-break-completed", {
+          detail: { count: prev + 1, poseType: selectedStretchRef.current },
+        })
+      );
     } catch {}
 
     if (onActiveBreakCompleted) {
@@ -1439,7 +1471,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
               <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 bg-emerald-600 text-white rounded-xl p-3.5 shadow-2xl flex items-center gap-3">
                 <CheckCircle2 className="w-5 h-5 shrink-0 text-white" />
                 <div className="text-xs font-semibold leading-snug">
-                  Sesi Istirahat Aktif Terverifikasi AI! Kunci layar OS dibuka (+10 Recovery Score &amp; +75 XP).
+                  Sesi {activeStretchProtocol.shortLabel} Terverifikasi AI! Kunci layar dibuka (+{activeStretchProtocol.recoveryIndexPoints} Recovery Score &amp; +15 XP).
                 </div>
               </div>
             )}
@@ -1463,11 +1495,20 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
             <div className="relative z-10 space-y-4">
               <div className="space-y-2">
-                <h2 className="text-2xl sm:text-[1.65rem] font-extrabold font-heading text-[#1D3127] leading-tight tracking-tight">
-                  Istirahat Aktif: Buka Kunci Layar!
-                </h2>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h2 className="text-2xl sm:text-[1.65rem] font-extrabold font-heading text-[#1D3127] leading-tight tracking-tight">
+                    Istirahat Aktif: Buka Kunci Layar!
+                  </h2>
+                  {lockToPreset && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#243B2E] text-white text-[10px] font-bold">
+                      <Lock className="w-3 h-3" />
+                      Arahan AI Coach · Terkunci
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs sm:text-[13px] text-[#526053] leading-relaxed">
-                  Angkat <strong className="text-[#1D3127]">kedua tangan lurus di atas kepala</strong> di depan kamera hingga garis kerangka tubuh berubah{" "}
+                  Lakukan gerakan{" "}
+                  <strong className="text-[#1D3127]">{activeStretchProtocol.label}</strong> ({activeStretchProtocol.instruction.toLowerCase()}) hingga garis kerangka tubuh berubah{" "}
                   <span className="inline-block px-2 py-0.5 rounded-md bg-[#D6E8D1] text-[#2B6638] font-extrabold text-[11px]">
                     HIJAU
                   </span>{" "}
@@ -1475,7 +1516,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                 </p>
               </div>
 
-              {/* Box 1: Prosedur Overhead Arm Stretch */}
+              {/* Box 1: Prosedur Peregangan Aktif */}
               <div className="bg-[#F3F6EF] rounded-[1.4rem] p-4 sm:p-5 border border-[#DDE6D6] space-y-4">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="flex items-center gap-2 font-extrabold text-[#1D3127]">
@@ -1490,24 +1531,53 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                 </div>
 
                 {/* Variasi Gerakan Peregangan Tubuh Bagian Atas (MediaPipe Pose) */}
-                <div className="flex flex-wrap gap-1.5">
-                  {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((protocol) => {
-                    const active = protocol.id === selectedStretch;
-                    return (
-                      <button
-                        key={protocol.id}
-                        type="button"
-                        onClick={() => setSelectedStretch(protocol.id)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                          active
-                            ? "bg-[#243B2E] text-white border-[#243B2E]"
-                            : "bg-white text-[#2F3A2E] border-[#DDD2C3] hover:bg-[#EFE8DC]"
-                        }`}
-                      >
-                        {protocol.shortLabel}
-                      </button>
-                    );
-                  })}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((protocol) => {
+                      const active = protocol.id === selectedStretch;
+                      const isDisabled = lockToPreset && !active;
+                      return (
+                        <button
+                          key={protocol.id}
+                          type="button"
+                          disabled={isDisabled}
+                          aria-disabled={isDisabled}
+                          onClick={() => handleSelectStretch(protocol.id)}
+                          title={
+                            isDisabled
+                              ? `Terkunci pada arahan AI Coach: ${activeStretchProtocol.label}`
+                              : `${protocol.label} (+${protocol.recoveryIndexPoints} Indeks Pemulihan · ${protocol.citation})`
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
+                            active
+                              ? "bg-[#243B2E] text-white border-[#243B2E] cursor-pointer"
+                              : isDisabled
+                              ? "bg-[#EFECE4] text-[#9AA299] border-[#E0D9CC] opacity-60 cursor-not-allowed"
+                              : "bg-white text-[#2F3A2E] border-[#DDD2C3] hover:bg-[#EFE8DC] cursor-pointer"
+                          }`}
+                        >
+                          {isDisabled && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                          <span>{protocol.shortLabel}</span>
+                          <span
+                            className={`text-[9px] px-1.5 py-0.2 rounded-full ${
+                              active ? "bg-white/20 text-white" : "bg-[#EBF0E6] text-[#2F3A2E]"
+                            }`}
+                          >
+                            +{protocol.recoveryIndexPoints}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {lockToPreset ? (
+                    <p className="text-[10px] font-semibold text-[#2B6638]">
+                      Sesi terkunci pada rekomendasi AI Coach agar pemulihan sesuai keluhanmu.
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-[#6B766C]">
+                      Pilih gerakan di atas sesuai kebutuhan (angka +poin menunjukkan indeks pemulihan per sesi dari jurnal).
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -1568,13 +1638,24 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                     <p className={`text-[11px] leading-snug ${isHoldingStretch ? "text-[#2B6638] font-bold" : "text-[#526053] font-medium"}`}>
                       {isHoldingStretch
                         ? `✓ ${activeStretchProtocol.holdingCue}`
+                        : postureState?.isPresent &&
+                          !postureState.armsVisible &&
+                          selectedStretch !== "NECK_LATERAL_STRETCH"
+                        ? "Tangan & siku belum terlihat utuh di kamera — geser mundur sedikit ya."
                         : postureState?.isPresent
                         ? activeStretchProtocol.instruction
                         : "Posisikan wajah & bahu Anda di depan kamera"}
                     </p>
-                    <p className="text-[10px] text-[#6B766C] leading-snug">
-                      Target: {activeStretchProtocol.targetArea} · Ref: {activeStretchProtocol.citation}
-                    </p>
+                    <div className="bg-white/80 rounded-xl px-2.5 py-1.5 border border-[#DDE6D6] text-[10px] text-[#526053] leading-snug space-y-0.5">
+                      <div className="flex items-center justify-between gap-1 font-bold text-[#1D3127]">
+                        <span>Indeks Pemulihan: +{activeStretchProtocol.recoveryIndexPoints} Poin</span>
+                        <span className="text-[#2B6638]">Reduksi Burnout: -{activeStretchProtocol.burnoutReliefPoints}</span>
+                      </div>
+                      <p>{activeStretchProtocol.journalMetricSummary}</p>
+                      <p className="text-[#6B766C]">
+                        Target: {activeStretchProtocol.targetArea} · Ref: {activeStretchProtocol.citation} (DOI: {activeStretchProtocol.doi})
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

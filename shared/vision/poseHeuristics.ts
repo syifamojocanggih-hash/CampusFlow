@@ -31,13 +31,20 @@ export interface StretchProtocolMeta {
   targetArea: string;
   instruction: string;
   holdingCue: string;
+  /** Kontribusi poin Recovery Score CampusFlow (+poin/sesi) yang diturunkan dari efek klinis jurnal. */
+  recoveryIndexPoints: number;
+  /** Reduksi beban Burnout CampusFlow (-poin/sesi sebelum redaman defisit tidur). */
+  burnoutReliefPoints: number;
+  /** Ringkasan metrik kuantitatif terverifikasi dari jurnal acuan. */
+  journalMetricSummary: string;
   citation: string;
   doi: string;
 }
 
 /**
- * Protokol peregangan tubuh bagian atas berbasis studi RCT & systematic review terverifikasi
- * (Tunwattanapong et al. 2016; Shariat et al. 2018; Radwan et al. 2022).
+ * Protokol peregangan tubuh bagian atas berbasis studi RCT, systematic review & meta-analisis terverifikasi
+ * (Tunwattanapong et al. 2016; Shariat et al. 2018; Radwan et al. 2022; Albulescu et al. 2022).
+ * Tiap gerakan memiliki bobot indeks pemulihan sendiri sesuai area target & besaran efek di jurnal.
  */
 export const ACTIVE_BREAK_STRETCH_PROTOCOLS: readonly StretchProtocolMeta[] = [
   {
@@ -47,17 +54,25 @@ export const ACTIVE_BREAK_STRETCH_PROTOCOLS: readonly StretchProtocolMeta[] = [
     targetArea: "Punggung atas, bahu, & dekompresi tulang belakang",
     instruction: "Angkat kedua tangan lurus ke atas kepala sejajar telinga",
     holdingCue: "Bagus! Tahan kedua tangan lurus di atas...",
-    citation: "Shariat et al. (2018), Braz. J. Phys. Ther.",
-    doi: "10.1016/j.bjpt.2017.09.003",
+    recoveryIndexPoints: 10,
+    burnoutReliefPoints: 8.0,
+    journalMetricSummary:
+      "Meta-analisis active micro-breaks (N=2.335): peningkatan vigor d = 0,36 & penurunan fatigue d = 0,35 (p < 0,001)",
+    citation: "Albulescu et al. (2022), PLOS ONE; Shariat et al. (2018)",
+    doi: "10.1371/journal.pone.0272460",
   },
   {
     id: "NECK_LATERAL_STRETCH",
     label: "Lateral Neck Stretch",
     shortLabel: "Leher Samping",
-    targetArea: "Otot upper trapezius & ketegangan leher akibat layar",
+    targetArea: "Otot upper trapezius & ketegangan leher-kepala akibat layar",
     instruction: "Miringkan kepala perlahan ke kiri atau kanan sambil jaga bahu tetap rileks sejajar",
-    holdingCue: "Bagus! Tahan miring leher perlahan tanpa mengangkat bahu...",
-    citation: "Tunwattanapong et al. (2016), Clin. Rehabil.",
+    holdingCue: "Bagus! Tahan miring kepala & leher perlahan tanpa mengangkat bahu...",
+    recoveryIndexPoints: 11,
+    burnoutReliefPoints: 9.0,
+    journalMetricSummary:
+      "Penurunan nyeri leher VAS -1,4, disabilitas NPQ -4,8, skor CMDQ leher -10,55, & kualitas fisik SF-36 +14,0",
+    citation: "Tunwattanapong et al. (2016), Clin. Rehabil.; Shariat et al. (2018)",
     doi: "10.1177/0269215515575747",
   },
   {
@@ -67,23 +82,39 @@ export const ACTIVE_BREAK_STRETCH_PROTOCOLS: readonly StretchProtocolMeta[] = [
     targetArea: "Otot dada (pektoralis) & retraksi bahu anti-membungkuk",
     instruction: "Buka kedua lengan lebar ke samping membentuk huruf W (siku sejajar bahu, tangan terangkat)",
     holdingCue: "Bagus! Rasakan dada terbuka & tulang belikat tertarik ke belakang...",
-    citation: "Tunwattanapong et al. (2016); Shariat et al. (2018)",
-    doi: "10.1177/0269215515575747",
+    recoveryIndexPoints: 12,
+    burnoutReliefPoints: 10.0,
+    journalMetricSummary:
+      "Penurunan skor nyeri bahu tertinggi di RCT CMDQ: -12,17 (kanan) & -11,10 (kiri) dibanding kelompok kontrol",
+    citation: "Shariat et al. (2018), Braz. J. Phys. Ther.; Tunwattanapong et al. (2016)",
+    doi: "10.1016/j.bjpt.2017.09.003",
   },
   {
     id: "SIDE_TRUNK_STRETCH",
     label: "Side Trunk Bend",
     shortLabel: "Samping Tubuh",
-    targetArea: "Sisi punggung atas, latissimus, & kelenturan torso",
+    targetArea: "Sisi punggung atas, punggung bawah, latissimus, & kelenturan torso",
     instruction: "Angkat satu tangan lurus ke atas kepala lalu miringkan tubuh perlahan ke sisi berlawanan",
     holdingCue: "Bagus! Tahan regangan sisi tubuh dengan napas teratur...",
-    citation: "Tunwattanapong et al. (2016); Radwan et al. (2022)",
+    recoveryIndexPoints: 9,
+    burnoutReliefPoints: 7.0,
+    journalMetricSummary:
+      "Penurunan skor nyeri punggung bawah CMDQ -7,80 & meredakan kekakuan statis duduk dalam jeda aktif 2–3 menit",
+    citation: "Shariat et al. (2018); Radwan et al. (2022), Cogent Eng.",
     doi: "10.1080/23311916.2022.2026206",
   },
 ] as const;
 
+export function getStretchProtocolMeta(poseType?: string | null): StretchProtocolMeta {
+  return (
+    ACTIVE_BREAK_STRETCH_PROTOCOLS.find((p) => p.id === poseType) ??
+    ACTIVE_BREAK_STRETCH_PROTOCOLS[0]
+  );
+}
+
 export interface PostureEvaluationResult {
   isPresent: boolean;
+  armsVisible: boolean;
   isSlouching: boolean;
   isTooClose: boolean;
   isLeaningAsymmetric: boolean;
@@ -112,13 +143,14 @@ export const POSE_LANDMARK_INDICES = {
 export const FACE_EYE_CONTOUR_INDICES = [33, 160, 158, 133, 153, 144] as const;
 
 export const VISION_THRESHOLDS = {
-  MIN_CALIBRATION_VISIBILITY: 0.6,
-  MIN_PRESENT_VISIBILITY: 0.55,
+  MIN_CALIBRATION_VISIBILITY: 0.35,
+  MIN_PRESENT_VISIBILITY: 0.3,
+  MIN_ARM_VISIBILITY: 0.4,
   SLOUCH_NECK_RATIO: 0.78,
   SLOUCH_SHOULDER_DROP_Y: 0.08,
   TOO_CLOSE_DEPTH_RATIO: 1.28,
   ASYMMETRIC_TILT_DEG: 12.0,
-  OVERHEAD_ELBOW_MIN_DEG: 140,
+  OVERHEAD_ELBOW_MIN_DEG: 120,
   NECK_LATERAL_TILT_MIN_DEG: 15.0,
   NECK_MAX_SHOULDER_TILT_DEG: 14.0,
   CHEST_OPENER_MIN_WRIST_SPAN_RATIO: 1.35,
@@ -136,7 +168,7 @@ export function calcDistance2D(a: NormalizedLandmark, b: NormalizedLandmark): nu
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Menghitung sudut (derajat) pada titik tengah B yang dibentuk segmen A-B dan C-B. */
+/** Menghitung sudut (derajat) 2D pada titik tengah B yang dibentuk segmen A-B dan C-B. */
 export function calcAngleDegrees(
   a: NormalizedLandmark,
   b: NormalizedLandmark,
@@ -150,6 +182,29 @@ export function calcAngleDegrees(
   if (mag1 === 0 || mag2 === 0) return 180;
   const cosTheta = Math.max(-1, Math.min(1, dot / (mag1 * mag2)));
   return (Math.acos(cosTheta) * 180) / Math.PI;
+}
+
+/** Menghitung sudut (derajat) 3D pada titik tengah B menggunakan koordinat (x, y, z) worldLandmarks. */
+export function calcAngleDegrees3D(
+  a: NormalizedLandmark,
+  b: NormalizedLandmark,
+  c: NormalizedLandmark
+): number {
+  const v1 = { x: a.x - b.x, y: a.y - b.y, z: (a.z ?? 0) - (b.z ?? 0) };
+  const v2 = { x: c.x - b.x, y: c.y - b.y, z: (c.z ?? 0) - (b.z ?? 0) };
+  const dot = v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+  const mag1 = Math.hypot(v1.x, v1.y, v1.z);
+  const mag2 = Math.hypot(v2.x, v2.y, v2.z);
+  if (mag1 === 0 || mag2 === 0) return 180;
+  const cosTheta = Math.max(-1, Math.min(1, dot / (mag1 * mag2)));
+  return (Math.acos(cosTheta) * 180) / Math.PI;
+}
+
+function isLandmarkVisible(
+  lm: NormalizedLandmark | undefined,
+  minVis: number = VISION_THRESHOLDS.MIN_ARM_VISIBILITY
+): boolean {
+  return Boolean(lm && (lm.visibility ?? 0) >= minVis);
 }
 
 /** Menghitung baseline duduk tegak dari 33 landmark Pose MediaPipe. */
@@ -197,7 +252,8 @@ export function computePostureBaseline(landmarks: NormalizedLandmark[]): Posture
 /** Mengevaluasi satu frame postur real-time terhadap baseline kalibrasi pengguna. */
 export function evaluatePostureFrame(
   landmarks: NormalizedLandmark[],
-  baseline: PostureBaseline
+  baseline: PostureBaseline,
+  worldLandmarks?: NormalizedLandmark[] | null
 ): PostureEvaluationResult {
   const nose = landmarks[POSE_LANDMARK_INDICES.NOSE];
   const leftEar = landmarks[POSE_LANDMARK_INDICES.LEFT_EAR];
@@ -212,11 +268,13 @@ export function evaluatePostureFrame(
   const isPresent =
     (nose?.visibility ?? 0) > VISION_THRESHOLDS.MIN_PRESENT_VISIBILITY &&
     (leftSh?.visibility ?? 0) > VISION_THRESHOLDS.MIN_PRESENT_VISIBILITY &&
+    (rightSh?.visibility ?? 0) > VISION_THRESHOLDS.MIN_PRESENT_VISIBILITY &&
     Boolean(rightSh && leftEar && rightEar);
 
   if (!isPresent) {
     return {
       isPresent: false,
+      armsVisible: false,
       isSlouching: false,
       isTooClose: false,
       isLeaningAsymmetric: false,
@@ -245,27 +303,52 @@ export function evaluatePostureFrame(
   const isTooClose = depthRatio >= VISION_THRESHOLDS.TOO_CLOSE_DEPTH_RATIO;
   const isLeaningAsymmetric = shoulderTiltDeg > VISION_THRESHOLDS.ASYMMETRIC_TILT_DEG;
 
-  const hasArms = Boolean(leftElb && rightElb && leftWrist && rightWrist);
-  const leftElbowAngle = hasArms ? calcAngleDegrees(leftSh, leftElb, leftWrist) : 0;
-  const rightElbowAngle = hasArms ? calcAngleDegrees(rightSh, rightElb, rightWrist) : 0;
+  const leftArmVisible = isLandmarkVisible(leftElb) && isLandmarkVisible(leftWrist);
+  const rightArmVisible = isLandmarkVisible(rightElb) && isLandmarkVisible(rightWrist);
+  const bothArmsVisible = leftArmVisible && rightArmVisible;
+
+  // Gunakan worldLandmarks (3D meter) jika tersedia agar sudut siku tetap akurat meski kamera miring
+  const wLeftSh = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_SHOULDER];
+  const wRightSh = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_SHOULDER];
+  const wLeftElb = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_ELBOW];
+  const wRightElb = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_ELBOW];
+  const wLeftWrist = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_WRIST];
+  const wRightWrist = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_WRIST];
+
+  const leftElbowAngle = leftArmVisible
+    ? wLeftSh && wLeftElb && wLeftWrist
+      ? calcAngleDegrees3D(wLeftSh, wLeftElb, wLeftWrist)
+      : calcAngleDegrees(leftSh, leftElb, leftWrist)
+    : 0;
+  const rightElbowAngle = rightArmVisible
+    ? wRightSh && wRightElb && wRightWrist
+      ? calcAngleDegrees3D(wRightSh, wRightElb, wRightWrist)
+      : calcAngleDegrees(rightSh, rightElb, rightWrist)
+    : 0;
+
   const isOverheadStretchValid =
-    hasArms &&
-    leftWrist.y < nose.y &&
-    rightWrist.y < nose.y &&
+    bothArmsVisible &&
+    (leftWrist.y < nose.y || leftWrist.y < 0.3) &&
+    (rightWrist.y < nose.y || rightWrist.y < 0.3) &&
+    leftWrist.y < leftSh.y &&
+    rightWrist.y < rightSh.y &&
     leftElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG &&
     rightElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG;
 
+  const earsVisible =
+    isLandmarkVisible(leftEar, 0.25) && isLandmarkVisible(rightEar, 0.25);
   const earTiltDeg =
     (Math.atan2(Math.abs(leftEar.y - rightEar.y), Math.max(0.01, Math.abs(leftEar.x - rightEar.x))) *
       180) /
     Math.PI;
   const isNeckStretchValid =
+    earsVisible &&
     earTiltDeg >= VISION_THRESHOLDS.NECK_LATERAL_TILT_MIN_DEG &&
     shoulderTiltDeg <= VISION_THRESHOLDS.NECK_MAX_SHOULDER_TILT_DEG;
 
-  const wristSpan = hasArms ? Math.abs(leftWrist.x - rightWrist.x) : 0;
+  const wristSpan = bothArmsVisible ? Math.abs(leftWrist.x - rightWrist.x) : 0;
   const isChestOpenerValid =
-    hasArms &&
+    bothArmsVisible &&
     wristSpan >= currShoulderWidth * VISION_THRESHOLDS.CHEST_OPENER_MIN_WRIST_SPAN_RATIO &&
     leftElb.y <= leftSh.y + 0.16 &&
     rightElb.y <= rightSh.y + 0.16 &&
@@ -277,9 +360,9 @@ export function evaluatePostureFrame(
     rightElbowAngle <= VISION_THRESHOLDS.CHEST_OPENER_ELBOW_MAX_DEG;
 
   const leftArmRaised =
-    hasArms && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+    leftArmVisible && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
   const rightArmRaised =
-    hasArms && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+    rightArmVisible && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
   const isSideTrunkStretchValid =
     leftArmRaised !== rightArmRaised &&
     shoulderTiltDeg >= VISION_THRESHOLDS.SIDE_TRUNK_MIN_SHOULDER_TILT_DEG;
@@ -289,6 +372,7 @@ export function evaluatePostureFrame(
 
   return {
     isPresent,
+    armsVisible: bothArmsVisible,
     isSlouching,
     isTooClose,
     isLeaningAsymmetric,

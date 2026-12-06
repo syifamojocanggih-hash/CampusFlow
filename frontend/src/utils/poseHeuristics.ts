@@ -6,33 +6,36 @@
 import type { PostureBaseline } from "@/types";
 import {
   ACTIVE_BREAK_STRETCH_PROTOCOLS,
+  POSE_LANDMARK_INDICES,
+  VISION_THRESHOLDS as SHARED_VISION_THRESHOLDS,
+  calcAngleDegrees,
+  calcAngleDegrees3D,
+  calcDistance2D,
+  getStretchProtocolMeta,
   isStretchPoseValid,
   type ActiveBreakStretchType,
+  type NormalizedLandmark,
+  type PostureMetrics,
   type StretchProtocolMeta,
 } from "../../../shared/vision/poseHeuristics.ts";
 
 export {
   ACTIVE_BREAK_STRETCH_PROTOCOLS,
+  POSE_LANDMARK_INDICES,
+  calcAngleDegrees,
+  calcAngleDegrees3D,
+  calcDistance2D,
+  getStretchProtocolMeta,
   isStretchPoseValid,
   type ActiveBreakStretchType,
+  type NormalizedLandmark,
+  type PostureMetrics,
   type StretchProtocolMeta,
 };
 
-export interface NormalizedLandmark {
-  x: number;
-  y: number;
-  z: number;
-  visibility?: number;
-}
-
-export interface PostureMetrics {
-  neckRatio: number;
-  depthRatio: number;
-  shoulderTiltDeg: number;
-}
-
 export interface PostureEvaluationResult {
   isPresent: boolean;
+  armsVisible: boolean;
   isSlouching: boolean;
   isTooClose: boolean;
   isLeaningAsymmetric: boolean;
@@ -48,69 +51,15 @@ export interface PostureEvaluationResult {
   };
 }
 
-export const POSE_LANDMARK_INDICES = {
-  NOSE: 0,
-  LEFT_EAR: 7,
-  RIGHT_EAR: 8,
-  LEFT_SHOULDER: 11,
-  RIGHT_SHOULDER: 12,
-  LEFT_ELBOW: 13,
-  RIGHT_ELBOW: 14,
-  LEFT_WRIST: 15,
-  RIGHT_WRIST: 16,
-  LEFT_HIP: 23,
-  RIGHT_HIP: 24,
-} as const;
-
 export const VISION_THRESHOLDS = {
-  MIN_CALIBRATION_VISIBILITY: 0.35,
-  MIN_PRESENT_VISIBILITY: 0.3,
-  SLOUCH_NECK_RATIO: 0.78,
+  ...SHARED_VISION_THRESHOLDS,
   SLOUCH_TORSO_ANGLE_DIFF_DEG: 15.0,
-  SLOUCH_SHOULDER_DROP_Y: 0.08,
-  TOO_CLOSE_DEPTH_RATIO: 1.28,
-  ASYMMETRIC_TILT_DEG: 12.0,
-  OVERHEAD_ELBOW_MIN_DEG: 120,
-  NECK_LATERAL_TILT_MIN_DEG: 15.0,
-  NECK_MAX_SHOULDER_TILT_DEG: 14.0,
-  CHEST_OPENER_MIN_WRIST_SPAN_RATIO: 1.35,
-  CHEST_OPENER_ELBOW_MIN_DEG: 55,
-  CHEST_OPENER_ELBOW_MAX_DEG: 145,
-  SIDE_TRUNK_MIN_SHOULDER_TILT_DEG: 8.0,
-  SIDE_TRUNK_ELBOW_MIN_DEG: 115,
-  STAND_UP_SHOULDER_DELTA_Y: 0.2,
   ABSENT_VISIBILITY_THRESHOLD: 0.25,
-  EMA_ALPHA: 0.25,
   CALIBRATION_TARGET_FRAMES: 60,
 } as const;
 
 export const POSTURE_BASELINE_STORAGE_KEY = "campusflow_posture_baseline";
 const FALLBACK_BASELINE_KEY = "cf_posture_baseline";
-
-/**
- * Menghitung jarak Euclidean 2D antara dua landmark.
- */
-export function calcDistance2D(a: NormalizedLandmark, b: NormalizedLandmark): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-/**
- * Menghitung sudut derajat pada titik tengah B yang dibentuk oleh segmen A-B dan C-B.
- */
-export function calcAngleDegrees(
-  a: NormalizedLandmark,
-  b: NormalizedLandmark,
-  c: NormalizedLandmark
-): number {
-  const v1 = { x: a.x - b.x, y: a.y - b.y };
-  const v2 = { x: c.x - b.x, y: c.y - b.y };
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const mag1 = Math.hypot(v1.x, v1.y);
-  const mag2 = Math.hypot(v2.x, v2.y);
-  if (mag1 === 0 || mag2 === 0) return 180;
-  const cosTheta = Math.max(-1, Math.min(1, dot / (mag1 * mag2)));
-  return (Math.acos(cosTheta) * 180) / Math.PI;
-}
 
 /**
  * Mengambil satu frame data untuk baseline kalibrasi jika visibility bahu > 0.6.
@@ -341,12 +290,21 @@ export class PostureEmaSmoother {
   }
 }
 
+function isLandmarkVisible(
+  lm: NormalizedLandmark | undefined,
+  minVis: number = VISION_THRESHOLDS.MIN_ARM_VISIBILITY
+): boolean {
+  return Boolean(lm && (lm.visibility ?? 0) >= minVis);
+}
+
 /**
  * Mengevaluasi satu frame postur real-time terhadap baseline kalibrasi pengguna.
+ * Mendukung optional 3D `worldLandmarks` dari MediaPipe untuk perhitungan sudut siku anti-distorsi perspektif.
  */
 export function evaluatePostureFrame(
   landmarks: NormalizedLandmark[],
-  baseline: PostureBaseline
+  baseline: PostureBaseline,
+  worldLandmarks?: NormalizedLandmark[] | null
 ): PostureEvaluationResult {
   const nose = landmarks[POSE_LANDMARK_INDICES.NOSE];
   const leftEar = landmarks[POSE_LANDMARK_INDICES.LEFT_EAR];
@@ -379,6 +337,7 @@ export function evaluatePostureFrame(
   if (!isPresent) {
     return {
       isPresent: false,
+      armsVisible: false,
       isSlouching: false,
       isTooClose: false,
       isLeaningAsymmetric: false,
@@ -426,13 +385,33 @@ export function evaluatePostureFrame(
   const isTooClose = depthRatio >= VISION_THRESHOLDS.TOO_CLOSE_DEPTH_RATIO;
   const isLeaningAsymmetric = shoulderTiltDeg > VISION_THRESHOLDS.ASYMMETRIC_TILT_DEG;
 
-  // Active Break Pose 1: Overhead Stretch Valid
-  const hasArms = Boolean(leftElb && rightElb && leftWrist && rightWrist);
-  const leftElbowAngle = hasArms ? calcAngleDegrees(leftSh, leftElb, leftWrist) : 0;
-  const rightElbowAngle = hasArms ? calcAngleDegrees(rightSh, rightElb, rightWrist) : 0;
+  // Verifikasi visibility siku & pergelangan tangan agar tidak membaca tebakan koordinat di luar frame
+  const leftArmVisible = isLandmarkVisible(leftElb) && isLandmarkVisible(leftWrist);
+  const rightArmVisible = isLandmarkVisible(rightElb) && isLandmarkVisible(rightWrist);
+  const bothArmsVisible = leftArmVisible && rightArmVisible;
 
+  // Gunakan worldLandmarks (3D meter) jika tersedia untuk sudut siku yang akurat dari berbagai sudut kamera
+  const wLeftSh = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_SHOULDER];
+  const wRightSh = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_SHOULDER];
+  const wLeftElb = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_ELBOW];
+  const wRightElb = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_ELBOW];
+  const wLeftWrist = worldLandmarks?.[POSE_LANDMARK_INDICES.LEFT_WRIST];
+  const wRightWrist = worldLandmarks?.[POSE_LANDMARK_INDICES.RIGHT_WRIST];
+
+  const leftElbowAngle = leftArmVisible
+    ? wLeftSh && wLeftElb && wLeftWrist
+      ? calcAngleDegrees3D(wLeftSh, wLeftElb, wLeftWrist)
+      : calcAngleDegrees(leftSh, leftElb, leftWrist)
+    : 0;
+  const rightElbowAngle = rightArmVisible
+    ? wRightSh && wRightElb && wRightWrist
+      ? calcAngleDegrees3D(wRightSh, wRightElb, wRightWrist)
+      : calcAngleDegrees(rightSh, rightElb, rightWrist)
+    : 0;
+
+  // Active Break Pose 1: Overhead Stretch Valid
   const isOverheadStretchValid =
-    hasArms &&
+    bothArmsVisible &&
     (leftWrist.y < nose.y || leftWrist.y < 0.3) &&
     (rightWrist.y < nose.y || rightWrist.y < 0.3) &&
     leftWrist.y < leftSh.y &&
@@ -441,18 +420,21 @@ export function evaluatePostureFrame(
     rightElbowAngle > VISION_THRESHOLDS.OVERHEAD_ELBOW_MIN_DEG;
 
   // Active Break Pose 2: Lateral Neck Stretch (Upper Trapezius — Tunwattanapong et al., 2016)
+  const earsVisible =
+    isLandmarkVisible(leftEar, 0.25) && isLandmarkVisible(rightEar, 0.25);
   const earTiltDeg =
     (Math.atan2(Math.abs(leftEar.y - rightEar.y), Math.max(0.01, Math.abs(leftEar.x - rightEar.x))) *
       180) /
     Math.PI;
   const isNeckStretchValid =
+    earsVisible &&
     earTiltDeg >= VISION_THRESHOLDS.NECK_LATERAL_TILT_MIN_DEG &&
     shoulderTiltDeg <= VISION_THRESHOLDS.NECK_MAX_SHOULDER_TILT_DEG;
 
   // Active Break Pose 3: Chest Opener / W-Stretch (Scapular Retraction — Tunwattanapong 2016; Shariat 2018)
-  const wristSpan = hasArms ? Math.abs(leftWrist.x - rightWrist.x) : 0;
+  const wristSpan = bothArmsVisible ? Math.abs(leftWrist.x - rightWrist.x) : 0;
   const isChestOpenerValid =
-    hasArms &&
+    bothArmsVisible &&
     wristSpan >= currShoulderWidth * VISION_THRESHOLDS.CHEST_OPENER_MIN_WRIST_SPAN_RATIO &&
     leftElb.y <= leftSh.y + 0.16 &&
     rightElb.y <= rightSh.y + 0.16 &&
@@ -465,9 +447,9 @@ export function evaluatePostureFrame(
 
   // Active Break Pose 4: Side Trunk Bend (Lateral Torso Stretch — Tunwattanapong 2016; Radwan 2022)
   const leftArmRaised =
-    hasArms && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+    leftArmVisible && leftWrist.y < nose.y && leftElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
   const rightArmRaised =
-    hasArms && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
+    rightArmVisible && rightWrist.y < nose.y && rightElbowAngle >= VISION_THRESHOLDS.SIDE_TRUNK_ELBOW_MIN_DEG;
   const isSideTrunkStretchValid =
     leftArmRaised !== rightArmRaised &&
     shoulderTiltDeg >= VISION_THRESHOLDS.SIDE_TRUNK_MIN_SHOULDER_TILT_DEG;
@@ -479,6 +461,7 @@ export function evaluatePostureFrame(
 
   return {
     isPresent,
+    armsVisible: bothArmsVisible,
     isSlouching,
     isTooClose,
     isLeaningAsymmetric,

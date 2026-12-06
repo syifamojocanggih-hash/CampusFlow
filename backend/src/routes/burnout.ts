@@ -100,13 +100,16 @@ async function handleCalculateBurnout(
 
     const { startUtc: localDayStart, endUtc: localDayEnd } = getLocalDayUtcRange(dateStr, tz);
 
-    const verifiedBreakCount = await prisma.activeBreakSession.count({
+    const verifiedBreaks = await prisma.activeBreakSession.findMany({
       where: {
         userId,
         startTime: { gte: localDayStart, lt: localDayEnd },
         poseVerified: true,
       },
+      select: { poseType: true },
     });
+    const verifiedBreakCount = verifiedBreaks.length;
+    const verifiedPoseTypes = verifiedBreaks.map((b) => b.poseType);
 
     const totalScreenHours = parsed.totalScreenTimeMins / 60.0;
     const calc = calculateBurnoutRiskIndex(
@@ -121,7 +124,8 @@ async function handleCalculateBurnout(
       parsed.sleepHours,
       verifiedBreakCount,
       dateStr,
-      tz
+      tz,
+      verifiedPoseTypes
     );
 
     const log = await prisma.dailyFussionLog.upsert({

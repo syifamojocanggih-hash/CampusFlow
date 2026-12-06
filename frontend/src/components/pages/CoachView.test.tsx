@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CoachView, resetCoachChatSession } from "./CoachView";
+import { CoachView, resetCoachChatSession, inferCoachActionRoute } from "./CoachView";
 import { api } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
@@ -182,16 +182,18 @@ describe("CoachView", () => {
     expect(savedSessions.length).toBeGreaterThanOrEqual(1);
     expect(savedSessions[0].messages.some((m: any) => m.text.includes("uji localStorage"))).toBe(true);
 
-    // Simulasikan pindah halaman / muat ulang dengan cache memori direset tetapi localStorage masih ada
-    const activeId = localStorage.getItem("campusflow_coach_active_session_v1");
-    expect(activeId).toBeTruthy();
+    // 1. Simulasikan pindah halaman di dalam aplikasi (tanpa page refresh) -> tetap melanjutkan obrolan aktif
     unmount();
-    resetCoachChatSession();
-    localStorage.setItem("campusflow_coach_active_session_v1", activeId!);
-
-    render(<CoachView />);
+    const { unmount: unmountAfterSwitch } = render(<CoachView />);
     expect(screen.getAllByText("Pesan tersimpan untuk uji localStorage").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Istirahat mikro membantu menjaga fokus kuliah/i)).toBeInTheDocument();
+
+    // 2. Simulasikan page refresh (memori direset, tetapi localStorage riwayat obrolan tetap ada) -> kembali ke tampilan default
+    unmountAfterSwitch();
+    resetCoachChatSession();
+    render(<CoachView />);
+    expect(screen.queryByText(/Istirahat mikro membantu menjaga fokus kuliah/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Ceritakan yang sedang kamu rasakan...")).toBeInTheDocument();
   });
 
   it("menyambungkan tombol aksi rekomendasi jalan sore ke Pedometer HP dan peregangan leher ke Vision AI", async () => {
@@ -249,5 +251,10 @@ describe("CoachView", () => {
     });
     await user.click(visionBtn);
     expect(onNavigateToVision).toHaveBeenCalledWith("NECK_LATERAL_STRETCH");
+
+    const headStretchRoute = inferCoachActionRoute(
+      "Silakan lakukan peregangan kepala ke samping selama 2 menit untuk meredakan ketegangan."
+    );
+    expect(headStretchRoute?.presetStretch).toBe("NECK_LATERAL_STRETCH");
   });
 });
