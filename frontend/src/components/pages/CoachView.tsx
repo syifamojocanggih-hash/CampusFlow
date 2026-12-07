@@ -572,7 +572,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     const baseMessages = startingFreshSession ? [] : messages;
     const recentHistory = baseMessages.slice(-6).map((m) => ({
       role: m.sender === "coach" ? ("assistant" as const) : ("user" as const),
-      text: m.text,
+      text: m.text.slice(0, 1500),
     }));
 
     const newMsg: ChatMessage = {
@@ -1193,10 +1193,37 @@ export const CoachView: React.FC<CoachViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      const guidance = buildActivityGuidance();
+                                      const firstCleanStep = (guidance.steps[0] || "")
+                                        .replace(/\*\*/g, "")
+                                        .trim();
+                                      const petMessage =
+                                        actionRoute.target === "activity"
+                                          ? firstCleanStep
+                                            ? `Yuk ikuti arahan AI Coach: ${firstCleanStep.length > 95
+                                              ? `${firstCleanStep.slice(0, 95)}...`
+                                              : firstCleanStep
+                                            }`
+                                            : "Yuk ikuti arahan AI Coach sambil nyalakan pedometer!"
+                                          : actionRoute.target === "vision"
+                                            ? "Ayo kita peregangan bareng di VisionLab! Ikuti gerakan di kamera ya."
+                                            : "Yuk mulai sesi fokus! Aku temani di sini sampai waktunya jeda.";
+
+                                      try {
+                                        window.dispatchEvent(
+                                          new CustomEvent("campusflow:coach-guidance-pet", {
+                                            detail: {
+                                              target: actionRoute.target,
+                                              message: petMessage,
+                                            },
+                                          })
+                                        );
+                                      } catch { }
+
                                       if (actionRoute.target === "activity") {
                                         onNavigateToActivity?.(
                                           actionRoute.subTab ?? "pedometer",
-                                          buildActivityGuidance()
+                                          guidance
                                         );
                                       } else if (actionRoute.target === "vision") {
                                         onNavigateToVision?.(actionRoute.presetStretch);

@@ -125,6 +125,9 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
   // 2. UI View State
   const [isOpen, setIsOpen] = useState(false);
   const [showTooltip, setShowTooltip] = useState(true);
+  const [isWalking, setIsWalking] = useState(false);
+  const [guidanceBubbleText, setGuidanceBubbleText] = useState<string | null>(null);
+  const walkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 3. Draggable Position State
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -373,9 +376,37 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       void syncWithBackend();
     };
 
+    const handleCoachGuidance = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      const message = detail?.message?.trim();
+      if (!message) return;
+
+      setIsOpen(false);
+      setGuidanceBubbleText(message);
+      setShowTooltip(true);
+      setIsWalking(true);
+
+      setPosition((prev) => {
+        const w = typeof window !== "undefined" ? window.innerWidth : 1024;
+        const h = typeof window !== "undefined" ? window.innerHeight : 768;
+        const stepX = prev.x < w / 2 ? 150 : -150;
+        const nextX = Math.max(24, Math.min(w - 130, prev.x + stepX));
+        const nextY = Math.max(120, Math.min(h - 160, Math.round(h * 0.62)));
+        return { x: nextX, y: nextY };
+      });
+
+      if (walkTimeoutRef.current) {
+        clearTimeout(walkTimeoutRef.current);
+      }
+      walkTimeoutRef.current = setTimeout(() => {
+        setIsWalking(false);
+      }, 1450);
+    };
+
     window.addEventListener("campusflow:active-break-completed", handleBreakDone);
     window.addEventListener("campusflow:wellbeing-submitted", handleCheckinDone);
     window.addEventListener("campusflow:activity-logged", handleActivityDone);
+    window.addEventListener("campusflow:coach-guidance-pet", handleCoachGuidance);
     window.addEventListener("focus", syncWithBackend);
 
     const intervalId = setInterval(syncWithBackend, 15000);
@@ -384,8 +415,12 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       window.removeEventListener("campusflow:active-break-completed", handleBreakDone);
       window.removeEventListener("campusflow:wellbeing-submitted", handleCheckinDone);
       window.removeEventListener("campusflow:activity-logged", handleActivityDone);
+      window.removeEventListener("campusflow:coach-guidance-pet", handleCoachGuidance);
       window.removeEventListener("focus", syncWithBackend);
       clearInterval(intervalId);
+      if (walkTimeoutRef.current) {
+        clearTimeout(walkTimeoutRef.current);
+      }
     };
   }, [syncWithBackend]);
 
@@ -608,6 +643,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       if (!dragStartRef.current.moved) {
         setIsOpen(true);
         setShowTooltip(false);
+        setGuidanceBubbleText(null);
       }
     };
 
@@ -668,19 +704,36 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
             transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
             touchAction: "none",
           }}
-          className={`fixed top-0 left-0 z-40 select-none transition-shadow ${
-            isDragging ? "cursor-grabbing opacity-90 scale-105" : "cursor-grab"
-          }`}
+          className={`fixed top-0 left-0 z-40 select-none ${
+            isWalking
+              ? "transition-transform duration-[1400ms] ease-in-out"
+              : "transition-shadow"
+          } ${isDragging ? "cursor-grabbing opacity-90 scale-105" : "cursor-grab"}`}
           onPointerDown={handlePointerDown}
           title={`Geser ${petName} ke mana saja di layar, atau klik untuk buka Misi Streak`}
           aria-label={`Pet ${petName} Mengambang`}
         >
           {/* Floating Speech Bubble Tooltip */}
           {showTooltip && (
-            <div className="absolute -top-12 left-1/2 -translate-x-1/2 whitespace-nowrap bg-white border border-[#E8DDCF] text-[#2F3A2E] font-extrabold text-[11px] px-3 py-1.5 rounded-2xl shadow-md pointer-events-none animate-in fade-in zoom-in-95 duration-200">
-              <span className="flex items-center gap-1">
-                <span>Hai! apa kabar hari ini?</span>
-              </span>
+            <div
+              className={`absolute left-1/2 -translate-x-1/2 bg-white border border-[#E8DDCF] text-[#2F3A2E] text-[11px] px-3.5 py-2 rounded-2xl shadow-md pointer-events-none animate-in fade-in zoom-in-95 duration-200 ${
+                guidanceBubbleText
+                  ? "bottom-full mb-2 w-60 whitespace-normal font-semibold leading-snug text-left"
+                  : "-top-12 whitespace-nowrap font-extrabold"
+              }`}
+            >
+              {guidanceBubbleText ? (
+                <div className="space-y-0.5">
+                  <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#4E8B57]">
+                    Arahan {petName}
+                  </span>
+                  <span>{guidanceBubbleText}</span>
+                </div>
+              ) : (
+                <span className="flex items-center gap-1">
+                  <span>Hai! apa kabar hari ini?</span>
+                </span>
+              )}
               <div className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-2.5 h-2.5 bg-white border-b border-r border-[#E8DDCF] rotate-45" />
             </div>
           )}
@@ -690,10 +743,14 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
             {/* Mimi Animated SVG - Large Pet Icon */}
             <div
               className={`w-20 h-20 sm:w-22 sm:h-22 drop-shadow-md select-none pointer-events-none ${
-                isDragging ? "" : "animate-mimi-bob"
+                isDragging ? "" : isWalking ? "animate-bounce" : "animate-mimi-bob"
               }`}
               dangerouslySetInnerHTML={{
-                __html: getMimiSvg(STAGE_MAP[st], currentMood, completedCount > 0 && st === 0),
+                __html: getMimiSvg(
+                  STAGE_MAP[st],
+                  isWalking || guidanceBubbleText ? "excited" : currentMood,
+                  completedCount > 0 && st === 0
+                ),
               }}
             />
 

@@ -70,7 +70,7 @@ const generateCoachBodySchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "assistant"]),
-        text: z.string().max(1000),
+        text: z.string().max(4000),
       })
     )
     .max(10)
