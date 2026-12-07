@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { getLocalDateKey, getLocalDayUtcRange } from "../../../shared/date/localDate.ts";
@@ -158,6 +158,7 @@ class OsLockService {
   private lastUnlockedAt: string | null = null;
 
   private enforcerInterval: ReturnType<typeof setInterval> | null = null;
+  private windowsEnforcerProc: ChildProcess | null = null;
   private armedTimeout: ReturnType<typeof setTimeout> | null = null;
   private isEnforcing = false;
 
@@ -559,6 +560,13 @@ public class IdleTime {
 
   private startEnforcerLoop(): void {
     this.stopEnforcerLoop();
+    if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) return;
+
+    if (process.platform === "win32") {
+      this.startWindowsOverlayEnforcer();
+      return;
+    }
+
     this.enforcerInterval = setInterval(() => {
       if (!this.isLocked) {
         this.stopEnforcerLoop();
@@ -573,6 +581,56 @@ public class IdleTime {
       clearInterval(this.enforcerInterval);
       this.enforcerInterval = null;
     }
+    this.stopWindowsOverlayEnforcer();
+  }
+
+  private stopWindowsOverlayEnforcer(): void {
+    if (this.windowsEnforcerProc) {
+      try {
+        this.windowsEnforcerProc.kill();
+      } catch {
+        // Ignore already-exited process
+      }
+      this.windowsEnforcerProc = null;
+      if (process.platform === "win32" && !process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== "test") {
+        void this.exitWindowsFullscreenIfNeeded();
+      }
+    }
+  }
+
+  private async exitWindowsFullscreenIfNeeded(): Promise<void> {
+    const ps = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class WinRectExit {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+}
+'@
+$fg = [WinRectExit]::GetForegroundWindow()
+$sb = New-Object System.Text.StringBuilder 256
+[void][WinRectExit]::GetWindowText($fg, $sb, $sb.Capacity)
+if ($sb.ToString() -like '*CampusFlow*') {
+  $r = New-Object WinRectExit+RECT
+  if ([WinRectExit]::GetWindowRect($fg, [ref]$r)) {
+    $scr = [System.Windows.Forms.Screen]::FromHandle($fg).Bounds
+    if (($r.Right - $r.Left) -ge $scr.Width -and ($r.Bottom - $r.Top) -ge $scr.Height) {
+      [System.Windows.Forms.SendKeys]::SendWait('{F11}')
+    }
+  }
+}
+`.trim();
+    const encoded = Buffer.from(ps, "utf16le").toString("base64");
+    await runCommandAsync(
+      "powershell",
+      ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+      1800
+    );
   }
 
   private async enforceOsFocus(): Promise<void> {
@@ -803,42 +861,201 @@ end tell
     }
   }
 
-  private async enforceWindowsFocus(): Promise<void> {
+  private startWindowsOverlayEnforcer(): void {
+    this.stopWindowsOverlayEnforcer();
+    const safeReason = this.reason.replace(/'/g, "''");
+    const baseUrl = this.targetUrl.replace(/\/+$/, "");
+    const lockUrl = `${baseUrl}/?os_lock=1`.replace(/'/g, "''");
+
     const psScript = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
-public class WinFocus {
+public class WinLockNative {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  public static void ForceForeground(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) return;
+    if (IsIconic(hWnd)) ShowWindowAsync(hWnd, 9);
+    keybd_event(0x12, 0, 0, UIntPtr.Zero);
+    keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    uint fgPid;
+    IntPtr fg = GetForegroundWindow();
+    uint fgThread = GetWindowThreadProcessId(fg, out fgPid);
+    uint curThread = GetCurrentThreadId();
+    if (fgThread != curThread && fgThread != 0) AttachThreadInput(curThread, fgThread, true);
+    SetForegroundWindow(hWnd);
+    if (fgThread != curThread && fgThread != 0) AttachThreadInput(curThread, fgThread, false);
+  }
 }
 '@
+
 $browserNames = @('msedge','chrome','brave','firefox','vivaldi','opera','arc')
-$procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-  $_.MainWindowHandle -ne 0 -and $browserNames -contains $_.ProcessName.ToLower()
+function Focus-CampusFlow {
+  $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.MainWindowHandle -ne 0 -and $browserNames -contains $_.ProcessName.ToLower()
+  }
+  $target = $procs | Where-Object { $_.MainWindowTitle -like '*CampusFlow*' } | Select-Object -First 1
+  if ($target) {
+    [WinLockNative]::ForceForeground($target.MainWindowHandle)
+    return $true
+  }
+  return $false
 }
-$target = $procs | Where-Object { $_.MainWindowTitle -like '*CampusFlow*' } | Select-Object -First 1
-if (-not $target) {
-  $target = $procs | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -First 1
+
+function Open-CampusFlowWindow {
+  $url = '${lockUrl}'
+  foreach ($exe in @('msedge.exe','chrome.exe','brave.exe')) {
+    try {
+      Start-Process $exe "--app=$url --start-maximized" -ErrorAction Stop
+      return
+    } catch {}
+  }
+  Start-Process $url
 }
-if ($target) {
-  $hwnd = $target.MainWindowHandle
-  if ([WinFocus]::IsIconic($hwnd)) { [WinFocus]::ShowWindowAsync($hwnd, 9) | Out-Null }
-  [WinFocus]::SetForegroundWindow($hwnd) | Out-Null
-  $wshell = New-Object -ComObject WScript.Shell
-  $wshell.AppActivate($target.Id) | Out-Null
-  Write-Output $target.ProcessName
+
+# Try bringing existing CampusFlow tab/window to front right away
+$null = Focus-CampusFlow
+
+$forms = @()
+$screens = [System.Windows.Forms.Screen]::AllScreens
+for ($i = 0; $i -lt $screens.Length; $i++) {
+  $scr = $screens[$i]
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = 'CF_ScreenGuard_Overlay'
+  $f.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+  $f.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+  $f.Bounds = $scr.Bounds
+  $f.TopMost = $true
+  $f.ShowInTaskbar = $false
+  $f.BackColor = [System.Drawing.Color]::FromArgb(243, 245, 238)
+  $f.add_FormClosing({ param($s,$e) $e.Cancel = $true })
+
+  if ($i -eq 0) {
+    $card = New-Object System.Windows.Forms.Panel
+    $card.Size = New-Object System.Drawing.Size(560, 270)
+    $card.BackColor = [System.Drawing.Color]::FromArgb(252, 251, 248)
+    $card.Location = New-Object System.Drawing.Point(
+      [int](($scr.Bounds.Width - 560) / 2),
+      [int](($scr.Bounds.Height - 270) / 2)
+    )
+
+    $title = New-Object System.Windows.Forms.Label
+    $title.Text = 'Layar Terkunci - Istirahat Aktif (Level OS)'
+    $title.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
+    $title.ForeColor = [System.Drawing.Color]::FromArgb(29, 49, 39)
+    $title.AutoSize = $false
+    $title.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+    $title.Size = New-Object System.Drawing.Size(520, 42)
+    $title.Location = New-Object System.Drawing.Point(20, 32)
+
+    $desc = New-Object System.Windows.Forms.Label
+    $desc.Text = '${safeReason}' + [Environment]::NewLine + 'Selesaikan peregangan di CampusFlow untuk membuka kembali seluruh layar.'
+    $desc.Font = New-Object System.Drawing.Font('Segoe UI', 10.5)
+    $desc.ForeColor = [System.Drawing.Color]::FromArgb(82, 96, 83)
+    $desc.AutoSize = $false
+    $desc.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+    $desc.Size = New-Object System.Drawing.Size(500, 68)
+    $desc.Location = New-Object System.Drawing.Point(30, 84)
+
+    $btn = New-Object System.Windows.Forms.Button
+    $btn.Text = 'Kembali ke CampusFlow Sekarang'
+    $btn.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+    $btn.BackColor = [System.Drawing.Color]::FromArgb(36, 59, 46)
+    $btn.ForeColor = [System.Drawing.Color]::White
+    $btn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $btn.FlatAppearance.BorderSize = 0
+    $btn.Size = New-Object System.Drawing.Size(300, 46)
+    $btn.Location = New-Object System.Drawing.Point(130, 178)
+    $btn.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $btn.Add_Click({
+      if (-not (Focus-CampusFlow)) {
+        Open-CampusFlowWindow
+      }
+      foreach ($ov in $forms) { $ov.Hide() }
+    })
+
+    $card.Controls.Add($title)
+    $card.Controls.Add($desc)
+    $card.Controls.Add($btn)
+    $f.Controls.Add($card)
+  }
+
+  $forms += $f
 }
-`.trim();
-    const focused = await runCommandAsync(
-      "powershell",
-      ["-NoProfile", "-NonInteractive", "-Command", psScript],
-      1800
-    );
-    if (focused) {
-      this.activeBrowser = focused;
+
+$script:lastF11At = [DateTime]::MinValue
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 200
+$timer.Add_Tick({
+  $fg = [WinLockNative]::GetForegroundWindow()
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][WinLockNative]::GetWindowText($fg, $sb, $sb.Capacity)
+  $fgTitle = $sb.ToString()
+
+  if ($fgTitle -like '*CampusFlow*') {
+    foreach ($ov in $forms) {
+      if ($ov.Visible) { $ov.Hide() }
     }
+    $r = New-Object WinLockNative+RECT
+    if ([WinLockNative]::GetWindowRect($fg, [ref]$r)) {
+      $scr = [System.Windows.Forms.Screen]::FromHandle($fg).Bounds
+      if ((($r.Right - $r.Left) -lt $scr.Width -or ($r.Bottom - $r.Top) -lt $scr.Height) -and ([DateTime]::UtcNow - $script:lastF11At).TotalSeconds -ge 3) {
+        $script:lastF11At = [DateTime]::UtcNow
+        [System.Windows.Forms.SendKeys]::SendWait('{F11}')
+      }
+    }
+  } elseif ($fg -eq $forms[0].Handle) {
+    foreach ($ov in $forms) {
+      if (-not $ov.Visible) { $ov.Show() }
+      $ov.TopMost = $true
+    }
+  } else {
+    foreach ($ov in $forms) {
+      if (-not $ov.Visible) { $ov.Show() }
+      $ov.TopMost = $true
+      $ov.BringToFront()
+    }
+    [WinLockNative]::ForceForeground($forms[0].Handle)
+  }
+})
+$timer.Start()
+
+[System.Windows.Forms.Application]::Run()
+`.trim();
+
+    const encoded = Buffer.from(psScript, "utf16le").toString("base64");
+    const child = spawn(
+      "powershell",
+      ["-STA", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+      { stdio: "ignore", windowsHide: true }
+    );
+    child.on("error", () => {});
+    child.on("exit", () => {
+      if (this.windowsEnforcerProc === child) {
+        this.windowsEnforcerProc = null;
+      }
+    });
+    this.windowsEnforcerProc = child;
+  }
+
+  private async enforceWindowsFocus(): Promise<void> {
+    if (!this.windowsEnforcerProc && this.isLocked) {
+      this.startWindowsOverlayEnforcer();
+    }
+    this.activeBrowser = this.activeBrowser || "Windows OS Lock";
   }
 
   private async enforceLinuxFocus(): Promise<void> {

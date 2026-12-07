@@ -1055,7 +1055,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     <div
       className={
         isBreakLocked
-          ? "fixed inset-0 z-[9999] bg-gradient-to-br from-[#F3F5EE] via-[#ECF1E6] to-[#E2EBDC] overflow-y-auto p-4 sm:p-6 flex flex-col justify-center"
+          ? "fixed inset-0 z-[9999] bg-gradient-to-br from-[#F3F5EE] via-[#ECF1E6] to-[#E2EBDC] overflow-y-auto lg:overflow-hidden h-dvh px-4 py-3 sm:px-6 sm:py-4 flex flex-col justify-center gap-3.5"
           : `space-y-4 ${className}`
       }
     >
@@ -1082,7 +1082,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
       {/* OS-Level Lock Top Status Banner when Break is Locked */}
       {isBreakLocked && (
-        <div className="relative z-10 max-w-6xl w-full mx-auto mb-5 bg-[#F5E9D6] border border-[#E5D5BC] rounded-[1.5rem] px-5 py-3.5 text-[#1D3127] flex flex-wrap items-center justify-between gap-3 shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08)]">
+        <div className="relative z-10 max-w-6xl w-full mx-auto bg-[#F5E9D6] border border-[#E5D5BC] rounded-[1.5rem] px-4 py-2.5 text-[#1D3127] flex flex-wrap items-center justify-between gap-3 shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08)]">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-[#243B2E] text-white flex items-center justify-center shrink-0 shadow-xs">
               <Lock className="w-4 h-4" />
@@ -1185,7 +1185,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
       <div
         className={
           isBreakLocked
-            ? "relative z-10 max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
+            ? "relative z-10 max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
             : "space-y-4"
         }
       >
@@ -1193,14 +1193,14 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
         <div
           className={
             isBreakLocked
-              ? "lg:col-span-7 bg-[#FCFBF8] p-3 sm:p-3.5 rounded-[2rem] border border-white/95 shadow-[0_14px_38px_-12px_rgba(47,58,46,0.14)] flex flex-col"
+              ? "lg:col-span-7 bg-[#FCFBF8] p-3 sm:p-3.5 rounded-[2rem] border border-white/95 shadow-[0_14px_38px_-12px_rgba(47,58,46,0.14)] flex flex-col justify-center"
               : ""
           }
         >
           <div
             className={`relative bg-[#1E3328] overflow-hidden transition-all duration-300 flex items-center justify-center ${
               isBreakLocked
-                ? "flex-1 min-h-[360px] sm:min-h-[450px] rounded-[1.5rem]"
+                ? "aspect-video w-full rounded-[1.5rem]"
                 : isWarningActive
                 ? "aspect-video rounded-2xl border-4 border-amber-500 ring-4 ring-amber-500/30 shadow-lg shadow-amber-500/20"
                 : "aspect-video rounded-2xl border-4 border-slate-800"
@@ -1476,27 +1476,68 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
               </div>
             )}
           </div>
+
+          {/* Variasi Gerakan Peregangan Tubuh Bagian Atas (Di Bawah Kamera Lock Screen) */}
+          {isBreakLocked && (
+            <div className="mt-3 px-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((protocol) => {
+                  const active = protocol.id === selectedStretch;
+                  const isDisabled = lockToPreset && !active;
+                  return (
+                    <button
+                      key={protocol.id}
+                      type="button"
+                      disabled={isDisabled}
+                      aria-disabled={isDisabled}
+                      onClick={() => handleSelectStretch(protocol.id)}
+                      title={
+                        isDisabled
+                          ? `Terkunci pada arahan AI Coach: ${activeStretchProtocol.label}`
+                          : protocol.label
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                        active
+                          ? "bg-[#243B2E] text-white border-[#243B2E] cursor-pointer"
+                          : isDisabled
+                          ? "bg-[#EFECE4] text-[#9AA299] border-[#E0D9CC] opacity-60 cursor-not-allowed"
+                          : "bg-white text-[#2F3A2E] border-[#DDD2C3] hover:bg-[#EFE8DC] cursor-pointer"
+                      }`}
+                    >
+                      {isDisabled && <Lock className="w-3 h-3 shrink-0" />}
+                      <span>{protocol.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {lockToPreset && (
+                <p className="text-[11px] font-semibold text-[#2B6638] shrink-0">
+                  Terkunci pada rekomendasi AI Coach
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ========================================================= */}
         {/* ANTI-CHEAT ACTIVE BREAK PANEL (SIDE-BY-SIDE WHEN LOCKED) */}
         {/* ========================================================= */}
         {isBreakLocked && (
-          <div className="lg:col-span-5 relative overflow-hidden bg-[#FCFBF8] border border-[#EBE4D8] rounded-[2rem] p-6 sm:p-7 shadow-[0_14px_38px_-12px_rgba(47,58,46,0.12)] text-[#1D3127] text-left flex flex-col justify-between space-y-5">
+          <div className="lg:col-span-5 relative overflow-hidden bg-[#FCFBF8] border border-[#EBE4D8] rounded-[2rem] p-5 shadow-[0_14px_38px_-12px_rgba(47,58,46,0.12)] text-[#1D3127] text-left flex flex-col justify-between space-y-3">
             {/* Decorative Concentric Rings Watermark (Top-Right) */}
             <svg
               aria-hidden="true"
               viewBox="0 0 110 110"
-              className="pointer-events-none select-none absolute -top-2 -right-2 w-28 h-28 text-[#EFEAE1] z-0"
+              className="pointer-events-none select-none absolute -top-2 -right-2 w-24 h-24 text-[#EFEAE1] z-0"
             >
               <circle cx="84" cy="26" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
               <circle cx="84" cy="26" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
             </svg>
 
-            <div className="relative z-10 space-y-4">
-              <div className="space-y-2">
+            <div className="relative z-10 space-y-3">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="text-2xl sm:text-[1.65rem] font-extrabold font-heading text-[#1D3127] leading-tight tracking-tight">
+                  <h2 className="text-xl sm:text-2xl font-extrabold font-heading text-[#1D3127] leading-tight tracking-tight">
                     Istirahat Aktif: Buka Kunci Layar!
                   </h2>
                   {lockToPreset && (
@@ -1517,7 +1558,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
               </div>
 
               {/* Box 1: Prosedur Peregangan Aktif */}
-              <div className="bg-[#F3F6EF] rounded-[1.4rem] p-4 sm:p-5 border border-[#DDE6D6] space-y-4">
+              <div className="bg-[#F3F6EF] rounded-[1.4rem] p-4 border border-[#DDE6D6] space-y-3">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="flex items-center gap-2 font-extrabold text-[#1D3127]">
                     <span className="w-4 h-4 rounded-full border-2 border-[#243B2E] flex items-center justify-center shrink-0">
@@ -1528,56 +1569,6 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                   <span className="text-[#46594A] font-bold font-mono">
                     {breakRepsCompleted} / {targetReps} Selesai
                   </span>
-                </div>
-
-                {/* Variasi Gerakan Peregangan Tubuh Bagian Atas (MediaPipe Pose) */}
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap gap-1.5">
-                    {ACTIVE_BREAK_STRETCH_PROTOCOLS.map((protocol) => {
-                      const active = protocol.id === selectedStretch;
-                      const isDisabled = lockToPreset && !active;
-                      return (
-                        <button
-                          key={protocol.id}
-                          type="button"
-                          disabled={isDisabled}
-                          aria-disabled={isDisabled}
-                          onClick={() => handleSelectStretch(protocol.id)}
-                          title={
-                            isDisabled
-                              ? `Terkunci pada arahan AI Coach: ${activeStretchProtocol.label}`
-                              : `${protocol.label} (+${protocol.recoveryIndexPoints} Indeks Pemulihan · ${protocol.citation})`
-                          }
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all ${
-                            active
-                              ? "bg-[#243B2E] text-white border-[#243B2E] cursor-pointer"
-                              : isDisabled
-                              ? "bg-[#EFECE4] text-[#9AA299] border-[#E0D9CC] opacity-60 cursor-not-allowed"
-                              : "bg-white text-[#2F3A2E] border-[#DDD2C3] hover:bg-[#EFE8DC] cursor-pointer"
-                          }`}
-                        >
-                          {isDisabled && <Lock className="w-2.5 h-2.5 shrink-0" />}
-                          <span>{protocol.shortLabel}</span>
-                          <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded-full ${
-                              active ? "bg-white/20 text-white" : "bg-[#EBF0E6] text-[#2F3A2E]"
-                            }`}
-                          >
-                            +{protocol.recoveryIndexPoints}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {lockToPreset ? (
-                    <p className="text-[10px] font-semibold text-[#2B6638]">
-                      Sesi terkunci pada rekomendasi AI Coach agar pemulihan sesuai keluhanmu.
-                    </p>
-                  ) : (
-                    <p className="text-[10px] text-[#6B766C]">
-                      Pilih gerakan di atas sesuai kebutuhan (angka +poin menunjukkan indeks pemulihan per sesi dari jurnal).
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -1616,12 +1607,12 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                   </div>
 
                   {/* Rep Circles & Status Prompt */}
-                  <div className="flex-1 min-w-0 space-y-2.5">
+                  <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex items-center gap-2.5">
                       {Array.from({ length: targetReps }).map((_, idx) => (
                         <div
                           key={idx}
-                          className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm transition-all ${
+                          className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-all ${
                             idx < breakRepsCompleted
                               ? "bg-[#4E8B57] border-2 border-[#4E8B57] text-white shadow-sm scale-105"
                               : idx === breakRepsCompleted
@@ -1646,22 +1637,12 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
                         ? activeStretchProtocol.instruction
                         : "Posisikan wajah & bahu Anda di depan kamera"}
                     </p>
-                    <div className="bg-white/80 rounded-xl px-2.5 py-1.5 border border-[#DDE6D6] text-[10px] text-[#526053] leading-snug space-y-0.5">
-                      <div className="flex items-center justify-between gap-1 font-bold text-[#1D3127]">
-                        <span>Indeks Pemulihan: +{activeStretchProtocol.recoveryIndexPoints} Poin</span>
-                        <span className="text-[#2B6638]">Reduksi Burnout: -{activeStretchProtocol.burnoutReliefPoints}</span>
-                      </div>
-                      <p>{activeStretchProtocol.journalMetricSummary}</p>
-                      <p className="text-[#6B766C]">
-                        Target: {activeStretchProtocol.targetArea} · Ref: {activeStretchProtocol.citation} (DOI: {activeStretchProtocol.doi})
-                      </p>
-                    </div>
                   </div>
                 </div>
               </div>
 
               {/* Box 2: Opsi 2 (Stand Away) */}
-              <div className="bg-white rounded-2xl px-4 py-3 border border-[#EAE3D8] flex items-center justify-between gap-2 text-xs">
+              <div className="bg-white rounded-2xl px-4 py-2.5 border border-[#EAE3D8] flex items-center justify-between gap-2 text-xs">
                 <span className="flex items-center gap-2.5 font-bold text-[#2F3A2E]">
                   <span className="w-4 h-4 rounded-full border border-[#BFC8BA] shrink-0" />
                   <span>Opsi 2: Berdiri tegak di depan kamera</span>
@@ -1673,11 +1654,11 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
             </div>
 
             {/* Box 3: User's Pet Companion & Rotating Chat Bubble */}
-            <div className="relative z-10 space-y-2.5 pt-2">
+            <div className="relative z-10 space-y-2 pt-1">
               <div className="flex items-center gap-3">
                 {/* Left: User's Pet Avatar (borderless, directly on panel) */}
                 <div
-                  className="w-24 h-24 shrink-0"
+                  className="w-20 h-20 shrink-0"
                   dangerouslySetInnerHTML={{
                     __html: getMimiSvg(
                       STAGE_MAP[petSnapshot.stageIndex] ?? 0,

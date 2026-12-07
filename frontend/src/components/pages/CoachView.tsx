@@ -254,21 +254,60 @@ function renderCoachFormattedText(rawText: string): React.ReactNode {
   );
 }
 
-// In-memory cache preserves active chat across in-app tab switches;
+// In-memory cache preserves active chat & in-flight AI requests across in-app tab switches;
 // full page refresh starts on the default welcome screen while keeping all chats in localStorage history.
 let cachedCoachMessages: ChatMessage[] = [];
 let cachedIsFullChatMode = false;
 let cachedActiveSessionId: string | null = null;
+let cachedIsTyping = false;
+let cachedTypingStartedAt: number | null = null;
+const coachListeners = new Set<() => void>();
+
+function notifyCoachListeners(): void {
+  for (const listener of coachListeners) {
+    listener();
+  }
+}
+
+function persistAndCacheCoachMessages(sessionId: string, nextMessages: ChatMessage[]): void {
+  if (cachedActiveSessionId === sessionId || !cachedActiveSessionId) {
+    cachedCoachMessages = nextMessages;
+    cachedActiveSessionId = sessionId;
+  }
+  if (nextMessages.length > 0) {
+    try {
+      localStorage.setItem(COACH_ACTIVE_SESSION_KEY, sessionId);
+    } catch {
+      // Ignore
+    }
+    const existing = loadStoredSessions();
+    const updatedSession: CoachChatSession = {
+      id: sessionId,
+      title: deriveSessionTitle(nextMessages),
+      updatedAt: new Date().toISOString(),
+      messages: nextMessages,
+    };
+    const nextSessions = [
+      updatedSession,
+      ...existing.filter((s) => s.id !== sessionId),
+    ].slice(0, MAX_SAVED_SESSIONS);
+    saveStoredSessions(nextSessions);
+  }
+  notifyCoachListeners();
+}
 
 export function resetCoachChatSession(): void {
   cachedCoachMessages = [];
   cachedIsFullChatMode = false;
   cachedActiveSessionId = null;
+  cachedIsTyping = false;
+  cachedTypingStartedAt = null;
   try {
     localStorage.removeItem(COACH_ACTIVE_SESSION_KEY);
   } catch {
     // Ignore
   }
+  notifyCoachListeners();
 }
 
 export const CoachView: React.FC<CoachViewProps> = ({
@@ -288,7 +327,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     screenTimeTracker.getTodayScreenTimeHours()
   );
   const [inputText, setInputText] = useState<string>("");
-  const [isTyping, setIsTyping] = useState<boolean>(false);
+  const [isTyping, setIsTyping] = useState<boolean>(() => cachedIsTyping);
   const [isColdStartNotice, setIsColdStartNotice] = useState<boolean>(false);
   const [sessions, setSessions] = useState<CoachChatSession[]>(() => loadStoredSessions());
   const [activeSessionId, setActiveSessionId] = useState<string>(() => {
@@ -353,6 +392,25 @@ export const CoachView: React.FC<CoachViewProps> = ({
   const [isFullChatMode, setIsFullChatMode] = useState<boolean>(() => cachedIsFullChatMode);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const syncFromCache = () => {
+      setIsTyping(cachedIsTyping);
+      setSessions(loadStoredSessions());
+      if (cachedActiveSessionId) {
+        setActiveSessionId(cachedActiveSessionId);
+      }
+      setIsFullChatMode(cachedIsFullChatMode);
+      setMessages(
+        cachedIsFullChatMode && cachedCoachMessages.length > 0 ? cachedCoachMessages : []
+      );
+    };
+    coachListeners.add(syncFromCache);
+    syncFromCache();
+    return () => {
+      coachListeners.delete(syncFromCache);
+    };
+  }, []);
 
   useEffect(() => {
     cachedCoachMessages = messages;
@@ -488,9 +546,11 @@ export const CoachView: React.FC<CoachViewProps> = ({
       setIsColdStartNotice(false);
       return;
     }
+    const elapsed = cachedTypingStartedAt ? Date.now() - cachedTypingStartedAt : 0;
+    const remaining = Math.max(0, 3500 - elapsed);
     const timer = setTimeout(() => {
       setIsColdStartNotice(true);
-    }, 3500);
+    }, remaining);
     return () => clearTimeout(timer);
   }, [isTyping]);
 
@@ -498,14 +558,15 @@ export const CoachView: React.FC<CoachViewProps> = ({
     promptText: string,
     extraOptions?: { clarificationChoice?: string; movementChoice?: string }
   ) => {
-    if (isTyping) return;
+    if (cachedIsTyping || isTyping) return;
     setInputText("");
 
     // Jika pesan dikirim dari layar default (!isFullChatMode) saat sesi sebelumnya masih ada,
     // mulai sesi obrolan baru agar tidak menumpuk ke riwayat obrolan lama.
     const startingFreshSession = !isFullChatMode && messages.length > 0;
+    const targetSessionId = startingFreshSession ? createSessionId() : activeSessionId;
     if (startingFreshSession) {
-      setActiveSessionId(createSessionId());
+      setActiveSessionId(targetSessionId);
     }
 
     const baseMessages = startingFreshSession ? [] : messages;
@@ -520,9 +581,20 @@ export const CoachView: React.FC<CoachViewProps> = ({
       text: promptText,
     };
 
-    setMessages(startingFreshSession ? [newMsg] : (prev) => [...prev, newMsg]);
-    setIsFullChatMode(true);
-    setIsTyping(true);
+    const nextUserMessages = [...baseMessages, newMsg];
+    const fallbackSnapshot = {
+      totalSks,
+      totalCourses,
+      sleepHours: autoSleep.sleepHours,
+      bedTime: autoSleep.bedTime,
+      wakeTime: autoSleep.wakeTime,
+    };
+
+    cachedIsFullChatMode = true;
+    cachedActiveSessionId = targetSessionId;
+    cachedIsTyping = true;
+    cachedTypingStartedAt = Date.now();
+    persistAndCacheCoachMessages(targetSessionId, nextUserMessages);
 
     try {
       const payload = extraOptions?.movementChoice
@@ -548,32 +620,31 @@ export const CoachView: React.FC<CoachViewProps> = ({
         throw new Error("Empty coach reply");
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: data?.id || `coach-${Date.now()}`,
-          sender: "coach",
-          text: reply,
-          recommendedMetsToday:
-            typeof data?.recommendedMetsToday === "number" && data.recommendedMetsToday > 0
-              ? data.recommendedMetsToday
-              : undefined,
-          scientificCitationNote:
-            data?.scientificCitationNote &&
-              !/di luar cakupan/i.test(data.scientificCitationNote) &&
-              !/protokol keselamatan/i.test(data.scientificCitationNote)
-              ? data.scientificCitationNote
-              : undefined,
-          movementOptions:
-            Array.isArray(data?.movementOptions) && data.movementOptions.length > 0
-              ? data.movementOptions
-              : undefined,
-          clarificationOptions,
-          guidance:
-            Array.isArray(data?.guidance) && data.guidance.length > 0 ? data.guidance : undefined,
-          escalationFlag: Boolean(data?.escalationFlag),
-        },
-      ]);
+      const coachMsg: ChatMessage = {
+        id: data?.id || `coach-${Date.now()}`,
+        sender: "coach",
+        text: reply,
+        recommendedMetsToday:
+          typeof data?.recommendedMetsToday === "number" && data.recommendedMetsToday > 0
+            ? data.recommendedMetsToday
+            : undefined,
+        scientificCitationNote:
+          data?.scientificCitationNote &&
+            !/di luar cakupan/i.test(data.scientificCitationNote) &&
+            !/protokol keselamatan/i.test(data.scientificCitationNote)
+            ? data.scientificCitationNote
+            : undefined,
+        movementOptions:
+          Array.isArray(data?.movementOptions) && data.movementOptions.length > 0
+            ? data.movementOptions
+            : undefined,
+        clarificationOptions,
+        guidance:
+          Array.isArray(data?.guidance) && data.guidance.length > 0 ? data.guidance : undefined,
+        escalationFlag: Boolean(data?.escalationFlag),
+      };
+
+      persistAndCacheCoachMessages(targetSessionId, [...nextUserMessages, coachMsg]);
     } catch (err: unknown) {
       const apiErr = err as Error & { status?: number; code?: string };
       if (
@@ -583,16 +654,14 @@ export const CoachView: React.FC<CoachViewProps> = ({
         apiErr?.code === "VALIDATION_ERROR" ||
         apiErr?.code === "AI_QUEUE_FULL"
       ) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `coach-limit-${Date.now()}`,
-            sender: "coach",
-            text:
-              apiErr.message ||
-              "Permintaan AI Coach sedang dibatasi sementara. Coba lagi beberapa saat lagi.",
-          },
-        ]);
+        const limitMsg: ChatMessage = {
+          id: `coach-limit-${Date.now()}`,
+          sender: "coach",
+          text:
+            apiErr.message ||
+            "Permintaan AI Coach sedang dibatasi sementara. Coba lagi beberapa saat lagi.",
+        };
+        persistAndCacheCoachMessages(targetSessionId, [...nextUserMessages, limitMsg]);
         return;
       }
 
@@ -600,24 +669,24 @@ export const CoachView: React.FC<CoachViewProps> = ({
         "Aku mendengarkanmu. Bernapaslah perlahan sejenak. Kamu sudah berjuang sebaik mungkin hari ini, dan tidak apa-apa untuk beristirahat sebentar.";
       const lower = promptText.toLowerCase();
       if (lower.includes("beban kuliah") || lower.includes("tugas") || lower.includes("ujian")) {
-        fallbackReply = `Dengan beban aktif ${totalSks} SKS (${totalCourses} mata kuliah), strategi terbaik adalah memecah tugas menjadi sesi mikro 25 menit diikuti jeda aktif 2 menit agar beban kognitif tetap terkendali.`;
+        fallbackReply = `Dengan beban aktif ${fallbackSnapshot.totalSks} SKS (${fallbackSnapshot.totalCourses} mata kuliah), strategi terbaik adalah memecah tugas menjadi sesi mikro 25 menit diikuti jeda aktif 2 menit agar beban kognitif tetap terkendali.`;
       } else if (lower.includes("peregangan") || lower.includes("mata lelah") || lower.includes("leher")) {
         fallbackReply =
           "Mari lakukan 3 langkah cepat: (1) Aturan 20-20-20: tatap titik berjarak 6 meter selama 20 detik. (2) Tarik bahu ke atas lalu putar ke belakang 5 kali. (3) Buka tab VisionLab untuk memandu sesi jeda aktif peregangan 2 menit.";
       } else if (lower.includes("tidur") || lower.includes("lelah") || lower.includes("capek")) {
-        fallbackReply = `Tidur terdeteksimu saat ini ${autoSleep.sleepHours} jam (${autoSleep.bedTime}–${autoSleep.wakeTime}). Redupkan layar 30 menit sebelum tidur dan lakukan teknik pernapasan 4-7-8 untuk memulihkan sistem saraf.`;
+        fallbackReply = `Tidur terdeteksimu saat ini ${fallbackSnapshot.sleepHours} jam (${fallbackSnapshot.bedTime}–${fallbackSnapshot.wakeTime}). Redupkan layar 30 menit sebelum tidur dan lakukan teknik pernapasan 4-7-8 untuk memulihkan sistem saraf.`;
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `coach-${Date.now()}`,
-          sender: "coach",
-          text: fallbackReply,
-        },
-      ]);
+      const fallbackMsg: ChatMessage = {
+        id: `coach-${Date.now()}`,
+        sender: "coach",
+        text: fallbackReply,
+      };
+      persistAndCacheCoachMessages(targetSessionId, [...nextUserMessages, fallbackMsg]);
     } finally {
-      setIsTyping(false);
+      cachedIsTyping = false;
+      cachedTypingStartedAt = null;
+      notifyCoachListeners();
     }
   };
 
@@ -802,8 +871,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
                   type="button"
                   onClick={() => setShowHistoryPanel((v) => !v)}
                   className={`w-8 h-8 rounded-full flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0 ${showHistoryPanel
-                      ? "bg-[#2F3A2E] text-white"
-                      : "bg-white/85 hover:bg-white text-[#2F3A2E]"
+                    ? "bg-[#2F3A2E] text-white"
+                    : "bg-white/85 hover:bg-white text-[#2F3A2E]"
                     }`}
                   title={showHistoryPanel ? "Sembunyikan sidebar riwayat" : "Tampilkan sidebar riwayat"}
                   aria-label="Toggle sidebar riwayat"
@@ -909,8 +978,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
                             key={session.id}
                             onClick={() => handleSelectHistorySession(session)}
                             className={`group w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-all cursor-pointer ${isActive
-                                ? "bg-[#E2EAD9] text-[#2F3A2E] border border-[#B8C6A9]"
-                                : "hover:bg-[#EBF0E4]/80 text-[#2F3A2E] border border-transparent"
+                              ? "bg-[#E2EAD9] text-[#2F3A2E] border border-[#B8C6A9]"
+                              : "hover:bg-[#EBF0E4]/80 text-[#2F3A2E] border border-transparent"
                               }`}
                           >
                             <div className="flex items-start gap-2 min-w-0 text-left">
@@ -948,8 +1017,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
                   }}
                   onDoubleClick={() => setSidebarWidth(272)}
                   className={`hidden md:block w-1.5 shrink-0 cursor-col-resize transition-colors border-r border-[#E8DDCF] ${isResizingSidebar
-                      ? "bg-[#7C9473]/60"
-                      : "bg-transparent hover:bg-[#9FB196]/50"
+                    ? "bg-[#7C9473]/60"
+                    : "bg-transparent hover:bg-[#9FB196]/50"
                     }`}
                 />
               </>
@@ -1208,7 +1277,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
                           </div>
                           {isColdStartNotice && (
                             <span className="text-xs font-medium text-[#636B60]">
-                              AI sedang bangun (±30 detik), mohon tunggu sebentar...
+                              AI sedang berpikir...
                             </span>
                           )}
                         </div>
