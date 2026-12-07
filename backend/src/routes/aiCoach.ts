@@ -576,6 +576,57 @@ aiCoachRouter.post(
   const resolvedFallbackReason = clinicalQueueBypassReason ?? fallbackReason;
   const isClinicalFallback = source.includes("FALLBACK");
 
+  // Enrich response if user explicitly reported neck/shoulder/back/side-trunk/arm/eye discomfort
+  // so the diagnosis & action plan connect directly to the matching VisionLab Active Break or Focus feature.
+  if (!isCrisis && !forcedJenisGerak && userNotes) {
+    const notesLower = userNotes.toLowerCase();
+    const sitsInfo =
+      totalSedentaryHours > 0 ? ` (hari ini tercatat duduk ${totalSedentaryHours.toFixed(1)} jam)` : "";
+
+    if (/\b(leher|tengkuk|cervical|trapezius|kepala\s+(?:tegang|kaku|berat|pusing))\b/i.test(notesLower)) {
+      const mentionsNeckStretch =
+        /leher/i.test(insight.diagnosisSummary) && /peregangan|regang/i.test(insight.isotemporalActionPlan);
+      if (!mentionsNeckStretch) {
+        insight.diagnosisSummary = `Keluhan leher sakit atau tegang sering muncul saat otot leher dan bahu menahan posisi layar terlalu lama${sitsInfo}. Yuk redakan ketegangannya sekarang sebelum makin kaku.`;
+        insight.isotemporalActionPlan =
+          "Lakukan Peregangan Leher Samping (Neck Lateral Stretch) di VisionLab Active Break selama 3 repetisi untuk melemaskan otot leher yang tegang.";
+      }
+    } else if (/\b(bahu|pundak|dada|punggung|belikat|skapula|bungkuk)\b/i.test(notesLower)) {
+      const mentionsChestStretch =
+        /(bahu|dada|punggung)/i.test(insight.diagnosisSummary) &&
+        /peregangan|regang|buka dada/i.test(insight.isotemporalActionPlan);
+      if (!mentionsChestStretch) {
+        insight.diagnosisSummary = `Rasa pegal di bahu, dada, atau punggung atas menandakan postur duduk mulai membungkuk${sitsInfo}. Membuka area dada dan bahu akan langsung mengurangi tekanan otot.`;
+        insight.isotemporalActionPlan =
+          "Lakukan Peregangan Buka Dada & Bahu (Chest Opener W-Stretch) di VisionLab Active Break selama 3 repetisi untuk mengembalikan postur tegak.";
+      }
+    } else if (/\b(pinggang|punggung\s+bawah|samping\s+tubuh|rusuk|torso|miring)\b/i.test(notesLower)) {
+      const mentionsSideStretch =
+        /(pinggang|samping|torso)/i.test(insight.diagnosisSummary) &&
+        /peregangan|regang/i.test(insight.isotemporalActionPlan);
+      if (!mentionsSideStretch) {
+        insight.diagnosisSummary = `Ketegangan di area pinggang atau samping tubuh wajar terjadi saat duduk statis${sitsInfo}. Peregangan samping membantu melancarkan aliran darah tulang belakang.`;
+        insight.isotemporalActionPlan =
+          "Lakukan Peregangan Samping Tubuh (Side Trunk Stretch) di VisionLab Active Break selama 3 repetisi untuk merilekskan otot pinggang dan torso.";
+      }
+    } else if (/\b(lengan|tangan\s+(?:pegal|kaku|capek)|pergelangan|badan\s+(?:kaku|pegal|capek)|duduk\s+(?:kelamaan|lama)|pegel|pegal|kaku)\b/i.test(notesLower)) {
+      const mentionsOverhead =
+        /peregangan|tangan\s+ke\s+atas|active\s*break/i.test(insight.isotemporalActionPlan);
+      if (!mentionsOverhead) {
+        insight.diagnosisSummary = `Tubuh yang terasa pegal atau kaku menandakan otot atas butuh peregangan dan aliran darah baru${sitsInfo}.`;
+        insight.isotemporalActionPlan =
+          "Lakukan Peregangan Tangan ke Atas (Overhead Arm Stretch) di VisionLab Active Break selama 3 repetisi untuk menyegarkan lengan, bahu, dan tubuh bagian atas.";
+      }
+    } else if (/\b(mata\s+(?:lelah|perih|kering|berair|buram|silau)|pusing\s+layar)\b/i.test(notesLower)) {
+      const mentionsEye = /20-20-20|istirahat\s+mata|jeda\s+mata/i.test(insight.isotemporalActionPlan);
+      if (!mentionsEye) {
+        insight.diagnosisSummary = `Mata yang terasa lelah atau perih menandakan paparan layar sudah terlalu intens${sitsInfo}.`;
+        insight.isotemporalActionPlan =
+          "Buka Mode Fokus & Relaksasi lalu istirahatkan mata dengan aturan 20-20-20 (tatap objek 6 meter selama 20 detik) dan kurangi kecerahan layar.";
+      }
+    }
+  }
+
   recordAiCallMetric({
     userId,
     source,

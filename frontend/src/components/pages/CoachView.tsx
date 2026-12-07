@@ -48,9 +48,76 @@ export interface CoachActionRoute {
  * - Peregangan leher/bahu/punggung/torso -> VisionGuard Active Break (dengan preset gerakan sesuai)
  * - Pernapasan/relaksasi/fokus -> Mode Fokus
  */
-export function inferCoachActionRoute(text: string): CoachActionRoute | null {
+export function inferCoachActionRoute(text: string, userContextText = ""): CoachActionRoute | null {
   if (!text || /healing119\.id|hotline\s*119/i.test(text)) {
     return null;
+  }
+
+  const fullContext = `${userContextText} ${text}`.trim();
+
+  if (
+    (/\b(?:kepala|leher|tengkuk|neck|trapezius|cervical)\b/i.test(text) &&
+      /\b(?:peregangan|regang|stretch|miring|putar|rileks|gerakan|latihan|sakit|tegang|kaku|pegal|nyeri)\b/i.test(
+        text
+      )) ||
+    /\b(?:leher|tengkuk|cervical|trapezius|kepala\s+(?:tegang|kaku|berat|pusing))\b/i.test(
+      userContextText
+    )
+  ) {
+    return {
+      target: "vision",
+      presetStretch: "NECK_LATERAL_STRETCH",
+      label: "Mulai Peregangan Leher di Vision AI",
+    };
+  }
+
+  if (
+    (/\b(?:bahu|dada|punggung|skapula|belikat|pundak|bungkuk)\b/i.test(text) &&
+      /\b(?:peregangan|regang|stretch|buka|tarik|gerakan|latihan|sakit|tegang|kaku|pegal|nyeri)\b/i.test(
+        text
+      )) ||
+    /\b(?:bahu|pundak|dada|punggung|belikat|skapula|bungkuk)\b/i.test(userContextText)
+  ) {
+    return {
+      target: "vision",
+      presetStretch: "CHEST_OPENER_W_STRETCH",
+      label: "Mulai Peregangan Bahu & Dada di Vision AI",
+    };
+  }
+
+  if (
+    /\b(?:samping\s+tubuh|torso|side\s+bend|side\s+trunk|pinggang|punggung\s+bawah|rusuk)\b/i.test(
+      fullContext
+    )
+  ) {
+    return {
+      target: "vision",
+      presetStretch: "SIDE_TRUNK_STRETCH",
+      label: "Mulai Peregangan Samping di Vision AI",
+    };
+  }
+
+  if (
+    /\b(?:tangan\s+ke\s+atas|overhead\s+(?:arm\s+)?stretch|lengan|pergelangan|badan\s+(?:kaku|pegal|capek)|duduk\s+(?:kelamaan|lama)|pegel|pegal|kaku)\b/i.test(
+      fullContext
+    )
+  ) {
+    return {
+      target: "vision",
+      presetStretch: "OVERHEAD_STRETCH",
+      label: "Mulai Peregangan Atas di Vision AI",
+    };
+  }
+
+  if (
+    /\b(?:mata\s+(?:lelah|perih|kering|berair|buram)|20-20-20|istirahat\s+mata|pernapasan|latihan\s+napas|relaksasi|pomodoro|mode\s+fokus|susah\s+fokus)\b/i.test(
+      fullContext
+    )
+  ) {
+    return {
+      target: "focus",
+      label: "Buka Mode Fokus & Relaksasi",
+    };
   }
 
   if (
@@ -62,36 +129,6 @@ export function inferCoachActionRoute(text: string): CoachActionRoute | null {
       target: "activity",
       subTab: "pedometer",
       label: "Buka Pedometer & Aktivitas HP",
-    };
-  }
-
-  if (
-    /\b(?:kepala|leher|tengkuk|neck|trapezius|cervical)\b/i.test(text) &&
-    /\b(?:peregangan|regang|stretch|miring|putar|rileks|gerakan|latihan)\b/i.test(text)
-  ) {
-    return {
-      target: "vision",
-      presetStretch: "NECK_LATERAL_STRETCH",
-      label: "Mulai Peregangan Leher di Vision AI",
-    };
-  }
-
-  if (
-    /\b(?:bahu|dada|punggung|skapula|belikat|meja|kursi)\b/i.test(text) &&
-    /\b(?:peregangan|regang|stretch|buka|tarik|gerakan|latihan)\b/i.test(text)
-  ) {
-    return {
-      target: "vision",
-      presetStretch: "CHEST_OPENER_W_STRETCH",
-      label: "Mulai Peregangan Bahu & Dada di Vision AI",
-    };
-  }
-
-  if (/\b(?:samping\s+tubuh|torso|side\s+bend|side\s+trunk|pinggang)\b/i.test(text)) {
-    return {
-      target: "vision",
-      presetStretch: "SIDE_TRUNK_STRETCH",
-      label: "Mulai Peregangan Samping di Vision AI",
     };
   }
 
@@ -1147,11 +1184,15 @@ export const CoachView: React.FC<CoachViewProps> = ({
                             )}
 
                             {!isUser && !msg.escalationFlag && (() => {
+                              const prevUserMsg =
+                                msgIdx > 0 && messages[msgIdx - 1]?.sender === "user"
+                                  ? messages[msgIdx - 1].text
+                                  : "";
                               const combinedActionText = [
                                 msg.text,
                                 ...(msg.guidance ?? []),
                               ].join(" ");
-                              const actionRoute = inferCoachActionRoute(combinedActionText);
+                              const actionRoute = inferCoachActionRoute(combinedActionText, prevUserMsg);
                               if (!actionRoute) return null;
                               const canNavigate =
                                 (actionRoute.target === "activity" && Boolean(onNavigateToActivity)) ||
@@ -1206,8 +1247,14 @@ export const CoachView: React.FC<CoachViewProps> = ({
                                             }`
                                             : "Yuk ikuti arahan AI Coach sambil nyalakan pedometer!"
                                           : actionRoute.target === "vision"
-                                            ? "Ayo kita peregangan bareng di VisionLab! Ikuti gerakan di kamera ya."
-                                            : "Yuk mulai sesi fokus! Aku temani di sini sampai waktunya jeda.";
+                                            ? actionRoute.presetStretch === "NECK_LATERAL_STRETCH"
+                                              ? "Yuk lakukan Peregangan Leher Samping di VisionLab! Gerakannya sudah kupilihkan untukmu."
+                                              : actionRoute.presetStretch === "CHEST_OPENER_W_STRETCH"
+                                              ? "Yuk buka dada & bahu di VisionLab! Gerakannya sudah kupilihkan untukmu."
+                                              : actionRoute.presetStretch === "SIDE_TRUNK_STRETCH"
+                                              ? "Yuk lakukan Peregangan Samping Tubuh di VisionLab! Sudah kupilihkan gerakannya."
+                                              : "Ayo kita Peregangan Tangan ke Atas di VisionLab! Ikuti gerakan di kamera ya."
+                                            : "Yuk mulai sesi fokus & relaksasi! Aku temani di sini sampai waktunya jeda.";
 
                                       try {
                                         window.dispatchEvent(
