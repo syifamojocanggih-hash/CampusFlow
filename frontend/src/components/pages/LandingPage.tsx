@@ -64,21 +64,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
 
   const headlines = [
     {
-      subtitle: "Academic Strava & Predictive Burnout Management",
       titleLine1: "Keseimbangan Hidup",
       titleLine2: "Beban Belajar & Layar",
       description:
         "Platform terpadu berbasis Fusi Prediktif Beban Akademik KRS, Waktu Layar Pasif, Zero Continuous Camera (2 Menit), dan AI Coach Proaktif.",
     },
     {
-      subtitle: "Zero Continuous Camera (Privasi 100%)",
       titleLine1: "Kamera Default OFF",
       titleLine2: "Fokus Belajar Tenang",
       description:
         "Waktu belajar dilacak pasif via Page Visibility API peramban. Kamera HANYA menyala maksimal 2 menit saat tombol Active Break ditekan untuk validasi pose.",
     },
     {
-      subtitle: "Fusi Parameter Tunggal (0–100)",
       titleLine1: "Burnout Risk Index",
       titleLine2: "Metrik Strava Akademik",
       description:
@@ -371,11 +368,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
                     }`}
                     aria-hidden={activeSlide !== index}
                   >
-                    <span className="text-xs font-bold tracking-wider text-[#636B60] uppercase block">
-                      {item.subtitle}
-                    </span>
-
-                    <h1 className="font-heading font-extrabold text-4xl sm:text-5xl lg:text-[3.4rem] text-[#2F3A2E] leading-[1.12] mt-2 tracking-tight">
+                    <h1 className="font-heading font-extrabold text-4xl sm:text-5xl lg:text-[3.4rem] text-[#2F3A2E] leading-[1.12] tracking-tight">
                       {item.titleLine1} <br />
                       <span className="text-[#2F3A2E]">{item.titleLine2}</span>
                     </h1>
@@ -433,11 +426,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
           {/* Header Title */}
           <div className="pb-2 border-b border-[#E8DDCF]">
             <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#636B60] flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-[#2F3A2E]" />
-                Kurikulum Wellbeing &amp; Ergonomi Kampus
-              </span>
-              <h2 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#2F3A2E] mt-1">
+              <h2 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#2F3A2E]">
                 Katalog Modul Pembelajaran
               </h2>
               <p className="text-xs text-[#636B60] max-w-xl mt-1">
@@ -491,14 +480,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
           className="scroll-mt-24 px-6 sm:px-12 py-12 lg:py-16 space-y-8 border-b border-[#E8DDCF]"
         >
           {/* Header */}
-          <div className="text-center max-w-2xl mx-auto space-y-2.5">
+          <div className="text-center max-w-5xl mx-auto space-y-2.5">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#636B60]">
-              Tiga Pilar Utama CampusFlow Versi 4.0
+              3 Pilar Utama
             </span>
-            <h2 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#2F3A2E]">
+            <h2 className="font-heading font-extrabold text-[13px] min-[420px]:text-base sm:text-2xl lg:text-[1.85rem] text-[#2F3A2E] whitespace-nowrap">
               Academic Strava &amp; Predictive Burnout Management
             </h2>
-            <p className="text-xs text-[#636B60] leading-relaxed">
+            <p className="text-xs text-[#636B60] leading-relaxed max-w-2xl mx-auto">
               Keseimbangan sistemik antara Beban Akademik (Academic Load), Waktu Layar (Screen Time), dan Waktu Pemulihan (Tidur &amp; Jeda Aktif) untuk mencegah academic burnout mahasiswa.
             </p>
           </div>

@@ -1,16 +1,10 @@
 import React, { useState, useEffect } from "react";
 import {
   X,
-  Mail,
-  Lock,
-  User,
-  BookOpen,
   ArrowRight,
   GraduationCap,
-  Sparkles,
-  CheckCircle2,
-  LogIn,
-  UserPlus,
+  Zap,
+  Clock,
   Eye,
   EyeOff,
 } from "lucide-react";
@@ -33,6 +27,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [tab, setTab] = useState<"login" | "register">(defaultTab);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   // Sync tab state when modal is opened or defaultTab changes
@@ -40,6 +35,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (isOpen) {
       setTab(defaultTab);
       setErrorMessage(null);
+      setInfoMessage(null);
       setShowPassword(false);
     }
   }, [isOpen, defaultTab]);
@@ -59,6 +55,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInfoMessage(null);
     if (!loginEmail.trim()) {
       setErrorMessage("Silakan masukkan email kampus Anda.");
       return;
@@ -83,6 +80,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setInfoMessage(null);
     if (!regName.trim() || !regNim.trim() || !regEmail.trim() || !regPassword) {
       setErrorMessage("Mohon lengkapi semua bidang isian formulir.");
       return;
@@ -113,6 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleDemoLogin = async () => {
     setIsLoading(true);
     setErrorMessage(null);
+    setInfoMessage(null);
     try {
       const res = await api.loginDemo();
       onSuccess(res.data);
@@ -124,233 +123,364 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-[#E8DDCF] space-y-5 relative max-h-[90vh] overflow-y-auto">
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="w-8 h-8 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] flex items-center justify-center transition-colors absolute top-5 right-5"
-          title="Tutup Modal"
-        >
-          <X className="w-4 h-4" />
-        </button>
+  const inputClass =
+    "w-full px-4 py-2.5 rounded-xl bg-white border border-[#DCE0D8] text-xs sm:text-[13px] text-[#1F2D22] placeholder-[#949B93] focus:outline-none focus:border-[#365338] focus:ring-2 focus:ring-[#365338]/15 transition-all";
 
-        {/* Modal Brand Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#E8DDCF] flex items-center justify-center text-[#2F3A2E] shadow-xs shrink-0">
-            <GraduationCap className="w-6 h-6" />
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 sm:p-6 animate-in fade-in duration-200">
+      <div className="bg-white rounded-[1.85rem] max-w-[880px] w-full shadow-2xl border border-[#E6E2D8] overflow-hidden grid grid-cols-1 md:grid-cols-12 relative max-h-[92vh] md:h-[590px] overflow-y-auto md:overflow-hidden">
+        {/* ========================================================
+            LEFT BRAND HERO PANEL (Desktop full column / Mobile compact header)
+            ======================================================== */}
+        <div className="md:col-span-5 bg-[#293E2D] text-white p-7 sm:p-8 pb-10 md:p-9 flex flex-col justify-between relative overflow-hidden">
+          {/* Top Brand + Mobile Close */}
+          <div className="relative z-10 space-y-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#EFECE3] text-[#293E2D] flex items-center justify-center shadow-xs shrink-0">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <span className="font-heading font-extrabold text-lg tracking-tight text-white">
+                  CampusFlow
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Tutup modal autentikasi"
+                className="md:hidden w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <h2 className="font-heading font-extrabold text-2xl sm:text-[1.75rem] leading-[1.18] tracking-tight text-white">
+                Taklukkan semester, tanpa burnout.
+              </h2>
+              <p className="hidden md:block text-xs text-[#C5D1C4] leading-relaxed">
+                Academic Strava &amp; Predictive Burnout Management
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-heading font-extrabold text-lg text-[#2F3A2E] leading-tight flex items-center gap-2">
-              {tab === "login" ? (
-                <>
-                  <LogIn className="w-4 h-4 text-[#2F3A2E]" />
-                  <span>Masuk ke CampusFlow</span>
-                </>
-              ) : (
-                <>
-                  <UserPlus className="w-4 h-4 text-[#2F3A2E]" />
-                  <span>Daftar Akun Mahasiswa</span>
-                </>
-              )}
-            </h3>
-            <p className="text-[11px] text-[#636B60]">
-              Academic Strava &amp; Predictive Burnout Management
-            </p>
+
+          {/* Desktop Summit Journey SVG + Floating Pill Cards */}
+          <div className="hidden md:block relative mt-4 h-56 select-none pointer-events-none">
+            <svg
+              viewBox="0 0 320 210"
+              className="w-full h-full overflow-visible"
+              aria-hidden="true"
+            >
+              {/* Soft Layered Mountain Peaks */}
+              <polygon points="-20,220 95,95 215,220" fill="#344B38" opacity="0.65" />
+              <polygon points="85,220 210,72 340,220" fill="#3B5440" opacity="0.85" />
+              <polygon points="150,220 250,92 345,220" fill="#314735" opacity="0.7" />
+
+              {/* Golden Sun / Beacon behind Summit */}
+              <circle cx="242" cy="56" r="24" fill="#F5C532" opacity="0.22" />
+              <circle cx="242" cy="56" r="15" fill="#F5C532" />
+
+              {/* Summit Flag */}
+              <line x1="210" y1="72" x2="210" y2="52" stroke="#E5ECE2" strokeWidth="2" />
+              <polygon points="210,52 223,57 210,62" fill="#E36350" />
+
+              {/* Curved Winding Trail */}
+              <path
+                d="M 18 192 C 55 152, 118 175, 138 148 C 155 125, 182 108, 210 74"
+                fill="none"
+                stroke="#F3EFE4"
+                strokeWidth="2.5"
+                strokeDasharray="4 6"
+                strokeLinecap="round"
+              />
+
+              {/* Milestone Glow Nodes */}
+              <circle cx="136" cy="148" r="11" fill="#F5C532" opacity="0.28" />
+              <circle cx="136" cy="148" r="5" fill="#F5C532" stroke="#FFF9E6" strokeWidth="1.5" />
+
+              <circle cx="186" cy="100" r="10" fill="#F5C532" opacity="0.26" />
+              <circle cx="186" cy="100" r="4.5" fill="#F5C532" stroke="#FFF9E6" strokeWidth="1.5" />
+
+              <circle cx="210" cy="72" r="4" fill="#FFF9E6" />
+            </svg>
+
+            {/* Floating Pill 1: Mulai dari Sesi fokus / Langkah pertama Buat akunmu */}
+            <div className="absolute left-0 top-12 bg-white/95 text-[#1F2D22] rounded-xl px-3 py-2 shadow-md flex items-center gap-2.5 border border-white/80">
+              <div className="w-7 h-7 rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0">
+                <Zap className="w-3.5 h-3.5 fill-[#D97706]" />
+              </div>
+              <div className="leading-tight">
+                <span className="text-[10px] text-[#636B60] block">
+                  {tab === "login" ? "Mulai dari" : "Langkah pertama"}
+                </span>
+                <strong className="text-xs font-extrabold text-[#1F2D22]">
+                  {tab === "login" ? "Sesi fokus" : "Buat akunmu"}
+                </strong>
+              </div>
+            </div>
+
+            {/* Floating Pill 2: Pengingat Waktunya istirahat */}
+            <div className="absolute right-0 bottom-2 bg-white/95 text-[#1F2D22] rounded-xl px-3 py-2 shadow-md flex items-center gap-2.5 border border-white/80">
+              <div className="w-7 h-7 rounded-lg bg-[#E4EDE0] text-[#365338] flex items-center justify-center shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+              </div>
+              <div className="leading-tight">
+                <span className="text-[10px] text-[#636B60] block">Pengingat</span>
+                <strong className="text-xs font-extrabold text-[#1F2D22]">
+                  Waktunya istirahat
+                </strong>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Error Alert */}
-        {errorMessage && (
-          <div className="p-3 rounded-2xl bg-[#E8DDCF] border border-[#CFD8C4] text-[#2F3A2E] text-xs font-medium leading-relaxed">
-            {errorMessage}
-          </div>
-        )}
+        {/* ========================================================
+            RIGHT FORM PANEL (Sama ukuran desktop, lega & rapi)
+            ======================================================== */}
+        <div className="md:col-span-7 bg-white -mt-5 md:mt-0 rounded-t-3xl md:rounded-none p-7 sm:p-9 md:px-11 md:py-10 relative z-20 flex flex-col justify-center md:overflow-y-auto">
+          {/* Desktop Close Button */}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup Modal"
+            title="Tutup Modal"
+            className="hidden md:flex w-9 h-9 rounded-full bg-[#FAF6F0] hover:bg-[#EAE4D7] text-[#2F3A2E] items-center justify-center transition-colors absolute top-6 right-6 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
 
-        {/* 1. TAB LOGIN */}
-        {tab === "login" && (
-          <form onSubmit={handleLogin} className="space-y-3.5">
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-[#2F3A2E] block">Email Mahasiswa</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#636B60] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="nama@mahasiswa.kampus.ac.id"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-[#2F3A2E] block">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#636B60] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#636B60] hover:text-[#2F3A2E] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors"
-                  title={showPassword ? "Sembunyikan password" : "Lihat password"}
-                >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full mt-2 py-3 rounded-2xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-extrabold text-xs transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 cursor-pointer"
-            >
-              <span>{isLoading ? "Memproses Masuk..." : "Masuk ke Dashboard"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="pt-2 border-t border-[#E8DDCF] space-y-2.5">
-              <button
-                type="button"
-                onClick={handleDemoLogin}
-                disabled={isLoading}
-                className="w-full py-2.5 px-3 rounded-2xl bg-[#FAF6F0] hover:bg-[#FAF6F0] text-[#2F3A2E] text-xs font-bold transition-colors border border-[#E8DDCF] flex items-center justify-center gap-2 shadow-xs active:scale-95"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#EAB308]" />
-                <span>Masuk Cepat (Akun Demo Mahasiswa)</span>
-              </button>
-
-              <p className="text-[11px] text-center text-[#636B60]">
-                Belum memiliki akun?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("register");
-                    setErrorMessage(null);
-                  }}
-                  className="font-bold text-[#2F3A2E] hover:underline"
-                >
-                  Daftar di sini
-                </button>
+          <div className="space-y-5 md:pr-2">
+            {/* Heading */}
+            <div>
+              <h3 className="font-heading font-extrabold text-xl sm:text-[1.5rem] text-[#1D2B20] leading-tight">
+                {tab === "login" ? "Selamat datang kembali" : "Daftar Akun Mahasiswa"}
+              </h3>
+              <p className="text-xs text-[#636B60] mt-1.5">
+                {tab === "login"
+                  ? "Masuk ke CampusFlow untuk lanjut ke dashboard."
+                  : "Mulai perjalanan semestermu di CampusFlow."}
               </p>
             </div>
-          </form>
-        )}
 
-        {/* 2. TAB REGISTER */}
-        {tab === "register" && (
-          <form onSubmit={handleRegister} className="space-y-3">
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-[#2F3A2E] block">Nama Lengkap</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#636B60] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Mutiara Dewanda"
-                  className="w-full pl-10 pr-3.5 py-2 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
+            {/* Error / Info Alerts */}
+            {errorMessage && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium leading-relaxed">
+                {errorMessage}
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#2F3A2E] block">NIM Mahasiswa</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={regNim}
-                  onChange={(e) => setRegNim(e.target.value.replace(/[^0-9]/g, ""))}
-                  placeholder="43324001"
-                  className="w-full px-3 py-2 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
+            )}
+            {infoMessage && (
+              <div className="p-3 rounded-xl bg-[#F3F6EF] border border-[#CFD8C4] text-[#2F3A2E] text-xs font-medium leading-relaxed">
+                {infoMessage}
               </div>
+            )}
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-[#2F3A2E] block">Program Studi</label>
-                <div className="relative">
-                  <BookOpen className="w-4 h-4 text-[#636B60] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {/* 1. TAB LOGIN */}
+            {tab === "login" && (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#2F3A2E] block">
+                    Email Mahasiswa
+                  </label>
                   <input
-                    type="text"
-                    value={regDept}
-                    onChange={(e) => setRegDept(e.target.value)}
-                    placeholder="Teknik Informatika"
-                    className="w-full pl-9 pr-3 py-2 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
+                    type="email"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="nama@mahasiswa.kampus.ac.id"
+                    className={inputClass}
                   />
                 </div>
-              </div>
-            </div>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-[#2F3A2E] block">Email Kampus</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#636B60] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="email"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="tiara@mahasiswa.kampus.ac.id"
-                  className="w-full pl-10 pr-3.5 py-2 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
-              </div>
-            </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInfoMessage(
+                          "Gunakan tombol 'Masuk Cepat (Akun Demo Mahasiswa)' di bawah untuk langsung mencoba dashboard, atau daftar akun baru."
+                        )
+                      }
+                      className="text-[11px] font-semibold text-[#5E6D5F] hover:text-[#2F3A2E] underline cursor-pointer"
+                    >
+                      Lupa password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Masukkan password"
+                      className={`${inputClass} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#636B60] hover:text-[#2F3A2E] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
+                      title={showPassword ? "Sembunyikan password" : "Lihat password"}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-[#2F3A2E] block">Buat Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#636B60] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full pl-10 pr-10 py-2 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] text-xs text-[#2F3A2E] placeholder-[#636B60] focus:outline-none focus:bg-white focus:border-[#CFD8C4] transition-colors"
-                />
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-3 rounded-xl bg-[#365338] hover:bg-[#2B432D] text-white font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                >
+                  <span>{isLoading ? "Memproses Masuk..." : "Masuk ke Dashboard"}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                {/* Divider "atau" */}
+                <div className="relative flex items-center justify-center py-1">
+                  <div className="w-full border-t border-[#E6E2D8]" />
+                  <span className="bg-white px-3 text-[11px] text-[#8C948A] shrink-0">
+                    atau
+                  </span>
+                  <div className="w-full border-t border-[#E6E2D8]" />
+                </div>
+
+                {/* Quick Demo Login */}
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#636B60] hover:text-[#2F3A2E] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors"
-                  title={showPassword ? "Sembunyikan password" : "Lihat password"}
+                  onClick={handleDemoLogin}
+                  disabled={isLoading}
+                  className="w-full py-3 px-4 rounded-xl bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] text-xs sm:text-[13px] font-bold transition-colors border border-[#EBD89B] flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <Zap className="w-4 h-4 text-[#D97706] fill-[#D97706]" />
+                  <span>Masuk Cepat (Akun Demo Mahasiswa)</span>
                 </button>
-              </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full mt-2 py-3 rounded-2xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-extrabold text-xs transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50 cursor-pointer"
-            >
-              <CheckCircle2 className="w-4 h-4 text-[#636B60]" />
-              <span>{isLoading ? "Mendaftarkan Akun..." : "Daftar Akun Baru"}</span>
-            </button>
+                <p className="text-xs text-center text-[#636B60] pt-1">
+                  Belum memiliki akun?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("register");
+                      setErrorMessage(null);
+                      setInfoMessage(null);
+                    }}
+                    className="font-bold text-[#1D2B20] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                  >
+                    Daftar di sini
+                  </button>
+                </p>
+              </form>
+            )}
 
-            <div className="pt-2 border-t border-[#E8DDCF]">
-              <p className="text-[11px] text-center text-[#636B60]">
-                Sudah memiliki akun mahasiswa?{" "}
+            {/* 2. TAB REGISTER */}
+            {tab === "register" && (
+              <form onSubmit={handleRegister} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#2F3A2E] block">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    type="text"
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="Mutiara Dewanda"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      NIM Mahasiswa
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={regNim}
+                      onChange={(e) => setRegNim(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="43324001"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      Program Studi
+                    </label>
+                    <input
+                      type="text"
+                      value={regDept}
+                      onChange={(e) => setRegDept(e.target.value)}
+                      placeholder="Teknik Informatika"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#2F3A2E] block">
+                    Email Kampus
+                  </label>
+                  <input
+                    type="email"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="tiara@mahasiswa.kampus.ac.id"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#2F3A2E] block">
+                    Buat Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                      className={`${inputClass} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#636B60] hover:text-[#2F3A2E] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
+                      title={showPassword ? "Sembunyikan password" : "Lihat password"}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => {
-                    setTab("login");
-                    setErrorMessage(null);
-                  }}
-                  className="font-bold text-[#2F3A2E] hover:underline"
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full mt-1 py-3 rounded-xl bg-[#365338] hover:bg-[#2B432D] text-white font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
                 >
-                  Masuk di sini
+                  <span>{isLoading ? "Mendaftarkan Akun..." : "Daftar Akun Baru"}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
-              </p>
-            </div>
-          </form>
-        )}
+
+                <p className="text-xs text-center text-[#636B60] pt-1">
+                  Sudah memiliki akun mahasiswa?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("login");
+                      setErrorMessage(null);
+                      setInfoMessage(null);
+                    }}
+                    className="font-bold text-[#1D2B20] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                  >
+                    Masuk di sini
+                  </button>
+                </p>
+              </form>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -238,12 +238,14 @@ class ApiClient {
   async loginDemo(): Promise<UserResponse> {
     if (USE_MOCK) {
       this.setToken("mock-jwt-demo-token");
+      localStorage.setItem("cf_user_profile", JSON.stringify(MOCK_USER.data));
       return MOCK_USER;
     }
     const res = await this.request<{ data: { token: string; user: UserProfileDTO }; meta: unknown }>("/auth/demo", {
       method: "POST",
     });
     this.setToken(res.data.token);
+    localStorage.setItem("cf_user_profile", JSON.stringify(res.data.user));
     setDefaultTimeZone(res.data.user?.timezone);
     return { data: res.data.user, meta: res.meta } as UserResponse;
   }
