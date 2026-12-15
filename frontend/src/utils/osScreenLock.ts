@@ -28,7 +28,9 @@ declare global {
 
 const BASE_LOCK_STORAGE_KEY = "cf_os_lock_active";
 const getLockStorageKey = () => getUserScopedKey(BASE_LOCK_STORAGE_KEY);
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? "http://localhost:4100/api/v1" : "/api/v1");
 
 type Listener = (state: OsScreenLockState) => void;
 

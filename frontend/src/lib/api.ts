@@ -40,7 +40,9 @@ import {
 
 // Default ke mock mode (true) jika VITE_USE_MOCK belum didefinisikan atau bukan "false"
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? "http://localhost:4100/api/v1" : "/api/v1");
 
 export interface OsPowerSessionDTO {
   startIso: string;

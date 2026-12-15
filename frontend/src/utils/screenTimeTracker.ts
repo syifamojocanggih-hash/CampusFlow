@@ -20,7 +20,9 @@ import { getStoredActiveUserId } from "@/utils/userScopedStorage";
 import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 
 const SCREEN_TIME_KEY_PREFIX = "cf_screentime_";
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? "http://localhost:4100/api/v1" : "/api/v1");
 const OS_IDLE_LIMIT_SECONDS = 180; // 3 menit tanpa interaksi OS = Idle
 
 function getUserTodayScreenTimeKey(userId: string | null, dateStr = getLocalDateKey()): string | null {

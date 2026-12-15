@@ -51,7 +51,10 @@ const envSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
   VAPID_SUBJECT: z.string().default("mailto:admin@campusflow.id"),
-  FRONTEND_URL: z.string().optional().default(""),
+  FRONTEND_URL: z
+    .string()
+    .optional()
+    .default(process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ""),
   CORS_ORIGIN: z
     .string()
     .default(
