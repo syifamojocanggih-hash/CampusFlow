@@ -525,4 +525,87 @@ describe("Kelengkapan Endpoint Backend & Integrasi PRD v4.0", () => {
       body: JSON.stringify({ verificationSource: "POSE_CAMERA_AI" }),
     });
   });
+
+  test("Isolasi Screen Time & Riwayat 7 Hari per User Akun (tidak bocor lintas akun di device yang sama)", async () => {
+    const TEST_USER_B_ID = "endpoints-completion-test-user-b";
+    await prisma.user.upsert({
+      where: { id: TEST_USER_B_ID },
+      update: { name: "Completion Test Student B" },
+      create: {
+        id: TEST_USER_B_ID,
+        name: "Completion Test Student B",
+        nim: "4.33.24.9.88",
+        email: "completion-test-b@campusflow.id",
+        passwordHash: "dummyhash",
+        department: "Sistem Informasi",
+        weeklyMetsTarget: 1500,
+        targetRecoveryScore: 80,
+        currentStreakDays: 0,
+        xpPoints: 0,
+      },
+    });
+    const authTokenB = signAuthToken({
+      sub: TEST_USER_B_ID,
+      email: "completion-test-b@campusflow.id",
+    });
+
+    try {
+      // 1. User A menyinkronkan 7200 detik (120 menit)
+      const syncARes = await fetch(`${baseUrl}/os-lock/screentime/sync`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ clientSeconds: 7200 }),
+      });
+      assert.equal(syncARes.status, 200);
+      const syncABody: any = await syncARes.json();
+      assert.ok(syncABody.data.osActiveSeconds >= 7200);
+
+      // 2. User B di perangkat yang sama mengecek /screentime & /history -> HARUS 0, tidak mewarisi 120 menit dari User A
+      const getBRes = await fetch(`${baseUrl}/os-lock/screentime?clientSeconds=0`, {
+        headers: { Authorization: `Bearer ${authTokenB}` },
+      });
+      assert.equal(getBRes.status, 200);
+      const getBBody: any = await getBRes.json();
+      assert.equal(getBBody.data.osActiveSeconds, 0);
+      assert.equal(getBBody.data.osActiveMinutes, 0);
+
+      const histBRes = await fetch(`${baseUrl}/os-lock/history?days=7`, {
+        headers: { Authorization: `Bearer ${authTokenB}` },
+      });
+      assert.equal(histBRes.status, 200);
+      const histBBody: any = await histBRes.json();
+      assert.equal(histBBody.data.historyActiveSeconds, 0);
+      assert.ok(Array.isArray(histBBody.data.dailySummaries));
+      assert.ok(
+        histBBody.data.dailySummaries.every((d: any) => d.totalActiveSeconds === 0),
+        "Akun baru B tidak boleh mewarisi histori screen time akun A atau boot OS"
+      );
+
+      // 3. User B mencatat 300 detik (5 menit) -> tetap terpisah dari User A (>= 120 menit)
+      const syncBRes = await fetch(`${baseUrl}/os-lock/screentime/sync`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authTokenB}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ clientSeconds: 300 }),
+      });
+      assert.equal(syncBRes.status, 200);
+      const syncBBody: any = await syncBRes.json();
+      assert.equal(syncBBody.data.osActiveMinutes, 5);
+
+      const getARes = await fetch(`${baseUrl}/os-lock/screentime`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      assert.equal(getARes.status, 200);
+      const getABody: any = await getARes.json();
+      assert.ok(getABody.data.osActiveMinutes >= 120);
+    } finally {
+      await prisma.dailyFussionLog.deleteMany({ where: { userId: TEST_USER_B_ID } });
+      await prisma.user.deleteMany({ where: { id: TEST_USER_B_ID } });
+    }
+  });
 });

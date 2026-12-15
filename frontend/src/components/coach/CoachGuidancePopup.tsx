@@ -14,6 +14,7 @@ import {
 } from "@/utils/activityConversion";
 import { api } from "@/lib/api";
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import { showLocalBrowserNotification } from "@/utils/webPushClient";
 
 interface CoachGuidancePopupProps {
@@ -22,6 +23,7 @@ interface CoachGuidancePopupProps {
 }
 
 const PROGRESS_STORAGE_KEY = "campusflow_coach_guidance_progress_v1";
+const getProgressStorageKey = () => getUserScopedKey(PROGRESS_STORAGE_KEY);
 
 interface StoredGuidanceProgress {
   title: string;
@@ -78,7 +80,7 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
       setStepStartSteps(null);
       lastGuidanceTitleRef.current = null;
       try {
-        localStorage.removeItem(PROGRESS_STORAGE_KEY);
+        localStorage.removeItem(getProgressStorageKey());
       } catch {}
       return;
     }
@@ -88,7 +90,7 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
 
     let restored: StoredGuidanceProgress | null = null;
     try {
-      const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+      const raw = localStorage.getItem(getProgressStorageKey());
       if (raw) {
         const parsed = JSON.parse(raw) as StoredGuidanceProgress;
         if (
@@ -122,7 +124,7 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
         checkedSteps,
         stepStartSteps,
       };
-      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(getProgressStorageKey(), JSON.stringify(payload));
     } catch {}
   }, [guidance, checkedSteps, stepStartSteps]);
 

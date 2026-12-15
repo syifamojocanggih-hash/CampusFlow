@@ -16,14 +16,17 @@ import {
   type OvernightSleepEstimateDTO,
 } from "@/lib/api";
 import { privacyConsentManager } from "@/utils/privacyConsent";
+import { getStoredActiveUserId } from "@/utils/userScopedStorage";
 import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 
 const SCREEN_TIME_KEY_PREFIX = "cf_screentime_";
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
 const OS_IDLE_LIMIT_SECONDS = 180; // 3 menit tanpa interaksi OS = Idle
 
-function getLocalTodayKey(): string {
-  return `${SCREEN_TIME_KEY_PREFIX}${getLocalDateKey()}`;
+function getUserTodayScreenTimeKey(userId: string | null, dateStr = getLocalDateKey()): string | null {
+  const clean = userId?.trim();
+  if (!clean) return null;
+  return `${SCREEN_TIME_KEY_PREFIX}${clean}_${dateStr}`;
 }
 
 export function formatScreenTimeHMS(totalSeconds: number): string {
@@ -73,6 +76,7 @@ export interface OsScreenTimeTelemetry {
 }
 
 class ScreenTimeTracker {
+  private activeUserId: string | null = getStoredActiveUserId();
   private lastTickTime: number | null = null;
   private localIntervalId: number | null = null;
   private osSyncIntervalId: number | null = null;
@@ -90,6 +94,25 @@ class ScreenTimeTracker {
     this.handleVisibilityOrFocus = this.handleVisibilityOrFocus.bind(this);
     this.tickLocal = this.tickLocal.bind(this);
     this.syncWithOsDaemon = this.syncWithOsDaemon.bind(this);
+  }
+
+  setActiveUser(userId: string | null) {
+    const normalized = userId && userId.trim() ? userId.trim() : null;
+    if (normalized === this.activeUserId) {
+      return;
+    }
+    this.activeUserId = normalized;
+    this.lastTickTime = Date.now();
+    this.osIdleSeconds = 0;
+    this.isOsActive = Boolean(normalized);
+    this.bootHistory = undefined;
+    this.bootHistoryRange = undefined;
+    this.overnightSleepEstimate = null;
+    this.notify();
+
+    if (normalized && privacyConsentManager.isOsScreenTimeAllowed()) {
+      void this.syncWithOsDaemon(false);
+    }
   }
 
   start() {
@@ -156,6 +179,10 @@ class ScreenTimeTracker {
 
   private tickLocal() {
     const now = Date.now();
+    if (!this.activeUserId) {
+      this.lastTickTime = now;
+      return;
+    }
     if (!privacyConsentManager.isOsScreenTimeAllowed()) {
       this.trackingDisabledByConsent = true;
       this.lastTickTime = now;
@@ -191,6 +218,9 @@ class ScreenTimeTracker {
     days = 7,
     forceRefresh = false
   ): Promise<OsBootHistoryRangeSummary | null> {
+    if (!this.activeUserId) {
+      return null;
+    }
     if (!privacyConsentManager.isOsScreenTimeAllowed()) {
       this.trackingDisabledByConsent = true;
       this.bootHistory = undefined;
@@ -200,8 +230,10 @@ class ScreenTimeTracker {
       return null;
     }
     this.trackingDisabledByConsent = false;
+    const targetUserId = this.activeUserId;
     try {
       const json = await api.getOsLockHistory(days, forceRefresh);
+      if (this.activeUserId !== targetUserId) return null;
       if (json.data) {
         this.bootHistoryRange = json.data;
         this.overnightSleepEstimate = json.data.overnightSleepEstimate ?? null;
@@ -222,6 +254,9 @@ class ScreenTimeTracker {
   }
 
   async syncWithOsDaemon(forceRefreshHistory = false) {
+    if (!this.activeUserId) {
+      return;
+    }
     if (!privacyConsentManager.isOsScreenTimeAllowed()) {
       this.trackingDisabledByConsent = true;
       this.isOsActive = false;
@@ -232,6 +267,7 @@ class ScreenTimeTracker {
       return;
     }
     this.trackingDisabledByConsent = false;
+    const targetUserId = this.activeUserId;
     const currentLocalSeconds = this.getTodayScreenTimeSeconds();
 
     try {
@@ -248,6 +284,7 @@ class ScreenTimeTracker {
         `${BASE_URL}/os-lock/screentime?clientSeconds=${currentLocalSeconds}${historyParam}`,
         { headers }
       );
+      if (this.activeUserId !== targetUserId) return;
       if (res.ok) {
         const json = (await res.json()) as {
           data?: {
@@ -285,20 +322,23 @@ class ScreenTimeTracker {
 
   private setTodaySeconds(totalSeconds: number) {
     if (typeof localStorage === "undefined") return;
-    const key = getLocalTodayKey();
+    const key = getUserTodayScreenTimeKey(this.activeUserId);
+    if (!key) return;
     localStorage.setItem(key, String(Math.max(0, Math.floor(totalSeconds))));
   }
 
   addSecondsToToday(seconds: number) {
     if (typeof localStorage === "undefined") return;
-    const key = getLocalTodayKey();
+    const key = getUserTodayScreenTimeKey(this.activeUserId);
+    if (!key) return;
     const current = Number(localStorage.getItem(key) || 0);
     localStorage.setItem(key, String(current + seconds));
   }
 
   getTodayScreenTimeSeconds(): number {
     if (typeof localStorage === "undefined") return 0;
-    const key = getLocalTodayKey();
+    const key = getUserTodayScreenTimeKey(this.activeUserId);
+    if (!key) return 0;
     return Math.max(0, Math.floor(Number(localStorage.getItem(key) || 0)));
   }
 

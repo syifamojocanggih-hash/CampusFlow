@@ -4,6 +4,7 @@
  */
 
 import type { PostureBaseline } from "@/types";
+import { getUserScopedKey } from "./userScopedStorage.ts";
 import {
   ACTIVE_BREAK_STRETCH_PROTOCOLS,
   POSE_LANDMARK_INDICES,
@@ -60,6 +61,8 @@ export const VISION_THRESHOLDS = {
 
 export const POSTURE_BASELINE_STORAGE_KEY = "campusflow_posture_baseline";
 const FALLBACK_BASELINE_KEY = "cf_posture_baseline";
+const getScopedBaselineKey = () => getUserScopedKey(POSTURE_BASELINE_STORAGE_KEY);
+const getScopedFallbackBaselineKey = () => getUserScopedKey(FALLBACK_BASELINE_KEY);
 
 /**
  * Mengambil satu frame data untuk baseline kalibrasi jika visibility bahu > 0.6.
@@ -209,8 +212,8 @@ export function saveBaselineToStorage(baseline: PostureBaseline): void {
   if (typeof localStorage === "undefined") return;
   const json = JSON.stringify(baseline);
   try {
-    localStorage.setItem(POSTURE_BASELINE_STORAGE_KEY, json);
-    localStorage.setItem(FALLBACK_BASELINE_KEY, json);
+    localStorage.setItem(getScopedBaselineKey(), json);
+    localStorage.setItem(getScopedFallbackBaselineKey(), json);
   } catch (err) {
     console.warn("Gagal menyimpan baseline ke localStorage:", err);
   }
@@ -223,8 +226,8 @@ export function loadBaselineFromStorage(): PostureBaseline | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const raw =
-      localStorage.getItem(POSTURE_BASELINE_STORAGE_KEY) ||
-      localStorage.getItem(FALLBACK_BASELINE_KEY);
+      localStorage.getItem(getScopedBaselineKey()) ||
+      localStorage.getItem(getScopedFallbackBaselineKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PostureBaseline;
     if (
@@ -246,8 +249,8 @@ export function loadBaselineFromStorage(): PostureBaseline | null {
 export function clearBaselineFromStorage(): void {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.removeItem(POSTURE_BASELINE_STORAGE_KEY);
-    localStorage.removeItem(FALLBACK_BASELINE_KEY);
+    localStorage.removeItem(getScopedBaselineKey());
+    localStorage.removeItem(getScopedFallbackBaselineKey());
   } catch {
     // ignore
   }

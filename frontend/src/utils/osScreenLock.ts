@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { sound } from "@/utils/audioFeedback";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 
 export interface OsScreenLockState {
   isLocked: boolean;
@@ -25,7 +26,8 @@ declare global {
   }
 }
 
-const STORAGE_KEY = "cf_os_lock_active";
+const BASE_LOCK_STORAGE_KEY = "cf_os_lock_active";
+const getLockStorageKey = () => getUserScopedKey(BASE_LOCK_STORAGE_KEY);
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
 
 type Listener = (state: OsScreenLockState) => void;
@@ -58,7 +60,7 @@ class OsScreenLockController {
     // Restore lock if page was reloaded or reopened by OS Enforcer (?os_lock=1)
     const params = new URLSearchParams(window.location.search);
     const hasQueryLock = params.get("os_lock") === "1";
-    const savedRaw = localStorage.getItem(STORAGE_KEY);
+    const savedRaw = localStorage.getItem(getLockStorageKey());
 
     if (hasQueryLock || savedRaw) {
       let savedReason = this.state.reason;
@@ -193,7 +195,7 @@ class OsScreenLockController {
     this.stateVersion += 1;
     this.lastUnlockedAt = Date.now();
     this.armedUntilTimestamp = null;
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(getLockStorageKey());
 
     if (typeof window !== "undefined" && window.location.search.includes("os_lock=1")) {
       window.history.replaceState({}, "", window.location.pathname);
@@ -231,7 +233,7 @@ class OsScreenLockController {
     this.armedUntilTimestamp = null;
     const lockedAt = this.state.lockedAt || new Date().toISOString();
     localStorage.setItem(
-      STORAGE_KEY,
+      getLockStorageKey(),
       JSON.stringify({ isLocked: true, reason, lockedAt })
     );
     if (typeof document !== "undefined") {
@@ -301,7 +303,7 @@ class OsScreenLockController {
         this.activateLocalLockState(data.reason || this.state.reason);
         sound.playSlouchWarning();
         void this.requestFullscreenAndKeyboardLock();
-      } else if (!data.isLocked && this.state.isLocked && localStorage.getItem(STORAGE_KEY)) {
+      } else if (!data.isLocked && this.state.isLocked && localStorage.getItem(getLockStorageKey())) {
         // Re-assert lock to backend if backend restarted while frontend was locked
         void fetch(`${API_BASE_URL}/os-lock/lock`, {
           method: "POST",

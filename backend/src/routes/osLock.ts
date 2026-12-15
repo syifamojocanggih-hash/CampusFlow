@@ -1,12 +1,16 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { getLocalDateKey, toCalendarDateOnly } from "../../../shared/date/localDate.ts";
+import {
+  formatCalendarDateKey,
+  getLocalDateKey,
+  shiftDateKey,
+  toCalendarDateOnly,
+} from "../../../shared/date/localDate.ts";
 import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
-import type { OsBootHistoryRangeSummary } from "../services/osEventLogParser.ts";
 import { osLockService } from "../services/osLockService.ts";
 import { privacyConsentStore } from "../services/privacyConsentStore.ts";
 import { getUserTimeZone } from "../services/userTimeZone.ts";
@@ -18,9 +22,10 @@ const lastDbScreenSyncByUser = new Map<string, { atMs: number; mins: number }>()
 
 async function syncUserScreenTimeWithDb(
   userId: string,
-  osActiveSeconds: number
-): Promise<{ syncedMinutes: number; mergedSeconds: number }> {
-  const tz = await getUserTimeZone(userId);
+  osActiveSeconds: number,
+  timeZone?: string
+): Promise<{ syncedMinutes: number; mergedSeconds: number; timeZone: string }> {
+  const tz = timeZone || (await getUserTimeZone(userId));
   const todayKey = getLocalDateKey(new Date(), tz);
   const today = toCalendarDateOnly(todayKey, tz);
   const osMins = Math.floor(osActiveSeconds / 60);
@@ -38,7 +43,8 @@ async function syncUserScreenTimeWithDb(
   const prevSync = lastDbScreenSyncByUser.get(userId);
   const shouldPersist =
     !existing ||
-    mergedMins > dbMins && (!prevSync || now - prevSync.atMs >= 30_000 || mergedMins - prevSync.mins >= 2);
+    (mergedMins > dbMins &&
+      (!prevSync || now - prevSync.atMs >= 30_000 || mergedMins - prevSync.mins >= 2));
 
   if (shouldPersist) {
     lastDbScreenSyncByUser.set(userId, { atMs: now, mins: mergedMins });
@@ -61,62 +67,94 @@ async function syncUserScreenTimeWithDb(
     await recalculateTodayBurnoutLog(userId, todayKey, tz);
   }
 
-  return { syncedMinutes: mergedMins, mergedSeconds };
+  osLockService.setUserScreenTimeSeconds(userId, mergedSeconds, tz);
+
+  return { syncedMinutes: mergedMins, mergedSeconds, timeZone: tz };
 }
 
-const lastHistoryDbSyncByUser = new Map<string, number>();
-
-async function syncBootHistoryRangeWithDb(
+async function buildAccountScreenHistory(
   userId: string,
-  range: OsBootHistoryRangeSummary,
+  days: number,
   timeZone: string
-): Promise<boolean> {
-  const now = Date.now();
-  const prevSync = lastHistoryDbSyncByUser.get(userId) ?? 0;
-  if (now - prevSync < 60_000) {
-    return false;
-  }
-  lastHistoryDbSyncByUser.set(userId, now);
+) {
+  const todayKey = getLocalDateKey(new Date(), timeZone);
+  const startKey = shiftDateKey(todayKey, -(days - 1));
+  const startDate = toCalendarDateOnly(startKey, timeZone);
+  const endDate = toCalendarDateOnly(todayKey, timeZone);
 
-  let syncedAny = false;
-  for (const day of range.dailySummaries) {
-    if (day.totalActiveMinutes <= 0) continue;
-    const logDate = toCalendarDateOnly(day.dateKey, timeZone);
-    const existing = await prisma.dailyFussionLog.findUnique({
-      where: { userId_logDate: { userId, logDate } },
-      select: { totalScreenTimeMins: true, sleepHours: true },
+  const logs = await prisma.dailyFussionLog.findMany({
+    where: {
+      userId,
+      logDate: { gte: startDate, lte: endDate },
+    },
+    select: {
+      logDate: true,
+      totalScreenTimeMins: true,
+      sleepHours: true,
+      verifiedBreakCount: true,
+    },
+    orderBy: { logDate: "asc" },
+  });
+
+  const byDateKey = new Map<
+    string,
+    { totalScreenTimeMins: number; sleepHours: number; verifiedBreakCount: number }
+  >();
+  for (const row of logs) {
+    byDateKey.set(formatCalendarDateKey(row.logDate, timeZone), {
+      totalScreenTimeMins: Number(row.totalScreenTimeMins ?? 0),
+      sleepHours: Number(row.sleepHours ?? 0),
+      verifiedBreakCount: Number(row.verifiedBreakCount ?? 0),
     });
-
-    const dbMins = existing?.totalScreenTimeMins ?? 0;
-    const mergedMins = Math.max(dbMins, day.totalActiveMinutes);
-    const isToday = range.overnightSleepEstimate?.dateKey === day.dateKey;
-    const estimatedSleep =
-      isToday && range.overnightSleepEstimate
-        ? range.overnightSleepEstimate.estimatedSleepHours
-        : 7.0;
-
-    if (!existing || mergedMins > dbMins) {
-      await prisma.dailyFussionLog.upsert({
-        where: { userId_logDate: { userId, logDate } },
-        update: { totalScreenTimeMins: mergedMins },
-        create: {
-          userId,
-          logDate,
-          totalScreenTimeMins: mergedMins,
-          sleepHours: estimatedSleep,
-          academicLoadScore: 0,
-          screenFatigueScore: 0,
-          recoveryScore: 0,
-          verifiedBreakCount: 0,
-          burnoutIndex: 0,
-          status: "LOW",
-        },
-      });
-      await recalculateTodayBurnoutLog(userId, day.dateKey, timeZone);
-      syncedAny = true;
-    }
   }
-  return syncedAny;
+
+  const liveTodayState = osLockService.getScreenTimeStateForUser(userId, undefined, timeZone);
+  const dailySummaries = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const dateKey = shiftDateKey(todayKey, -offset);
+    const dbRow = byDateKey.get(dateKey);
+    const dbMins = dbRow?.totalScreenTimeMins ?? 0;
+    const totalActiveSeconds =
+      dateKey === todayKey
+        ? Math.max(dbMins * 60, liveTodayState.osActiveSeconds)
+        : dbMins * 60;
+    const totalActiveMinutes = Math.floor(totalActiveSeconds / 60);
+
+    const sessions =
+      totalActiveMinutes > 0
+        ? [
+            {
+              startIso: `${dateKey}T00:00:00.000Z`,
+              endIso: dateKey === todayKey ? null : `${dateKey}T23:59:59.000Z`,
+              startLabel: dateKey === todayKey ? "Sesi Aktif Akun" : "Total Akun",
+              endLabel: dateKey === todayKey ? "Aktif" : "Tercatat",
+              durationMinutes: totalActiveMinutes,
+              startSource: "Riwayat Akun Terautentikasi",
+            },
+          ]
+        : [];
+
+    dailySummaries.push({
+      dateKey,
+      totalActiveSeconds,
+      totalActiveMinutes,
+      sessions,
+    });
+  }
+
+  const todaySummary = dailySummaries[dailySummaries.length - 1];
+  return {
+    supported: true,
+    sourceLabel: `Riwayat Layar Akun (${days} Hari)`,
+    days,
+    timeZone,
+    historyActiveSeconds: todaySummary?.totalActiveSeconds ?? 0,
+    sessionsToday: todaySummary?.sessions ?? [],
+    lastBootIso: null,
+    dailySummaries,
+    overnightSleepEstimate: null,
+    syncedToDb: true,
+  };
 }
 
 const armPayloadSchema = z.object({
@@ -185,18 +223,22 @@ osLockRouter.get("/screentime", optionalAuth, async (req: AuthenticatedRequest, 
     });
   }
 
-  if (req.query.refreshHistory === "1" || req.query.refreshHistory === "true") {
-    await osLockService.refreshBootHistory(true);
-  }
   const clientSeconds =
     req.query.clientSeconds !== undefined ? Number(req.query.clientSeconds) : undefined;
-  const state = osLockService.getScreenTimeState(clientSeconds);
 
   if (req.user?.sub) {
+    let tz: string = env.APP_TIMEZONE;
+    try {
+      tz = await getUserTimeZone(req.user.sub);
+    } catch {
+      tz = env.APP_TIMEZONE;
+    }
+    const state = osLockService.getScreenTimeStateForUser(req.user.sub, clientSeconds, tz);
     try {
       const { syncedMinutes, mergedSeconds } = await syncUserScreenTimeWithDb(
         req.user.sub,
-        state.osActiveSeconds
+        state.osActiveSeconds,
+        tz
       );
       return sendSuccess(res, {
         ...state,
@@ -206,20 +248,33 @@ osLockRouter.get("/screentime", optionalAuth, async (req: AuthenticatedRequest, 
         persistedToDb: true,
       });
     } catch {
-      // Fallback ke state sensor lokal jika DB sedang tidak tersedia
+      return sendSuccess(res, state);
     }
   }
 
-  sendSuccess(res, state);
+  sendSuccess(res, osLockService.getScreenTimeState(clientSeconds));
 });
 
 osLockRouter.get("/history", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   const daysRaw = req.query.days !== undefined ? Number(req.query.days) : 7;
   const days = Number.isFinite(daysRaw) ? Math.max(1, Math.min(30, Math.round(daysRaw))) : 7;
-  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
-  const autoSync = req.query.autoSync !== "false";
 
-  if (req.user?.sub && privacyConsentStore.isOsTrackingExplicitlyDisabled(req.user.sub)) {
+  if (!req.user?.sub) {
+    return sendSuccess(res, {
+      supported: true,
+      sourceLabel: "Riwayat Layar Per Akun (Login Diperlukan)",
+      days,
+      timeZone: env.APP_TIMEZONE,
+      historyActiveSeconds: 0,
+      sessionsToday: [],
+      lastBootIso: null,
+      dailySummaries: [],
+      overnightSleepEstimate: null,
+      syncedToDb: false,
+    });
+  }
+
+  if (privacyConsentStore.isOsTrackingExplicitlyDisabled(req.user.sub)) {
     return sendSuccess(res, {
       supported: false,
       sourceLabel: "Dinonaktifkan oleh preferensi privasi pengguna",
@@ -236,29 +291,37 @@ osLockRouter.get("/history", optionalAuth, async (req: AuthenticatedRequest, res
   }
 
   let timeZone: string = env.APP_TIMEZONE;
-  if (req.user?.sub) {
-    try {
-      timeZone = await getUserTimeZone(req.user.sub);
-    } catch {
-      timeZone = env.APP_TIMEZONE;
-    }
+  try {
+    timeZone = await getUserTimeZone(req.user.sub);
+  } catch {
+    timeZone = env.APP_TIMEZONE;
   }
 
-  const history = await osLockService.refreshBootHistoryRange(days, timeZone, forceRefresh);
-  let syncedToDb = false;
-
-  if (req.user?.sub && autoSync && history.supported && history.dailySummaries.length > 0) {
-    try {
-      syncedToDb = await syncBootHistoryRangeWithDb(req.user.sub, history, timeZone);
-    } catch {
-      // Fallback ke data OS Event Log lokal jika DB sedang offline
-    }
+  try {
+    const accountHistory = await buildAccountScreenHistory(req.user.sub, days, timeZone);
+    return sendSuccess(res, accountHistory);
+  } catch {
+    const fallbackState = osLockService.getScreenTimeStateForUser(req.user.sub, undefined, timeZone);
+    return sendSuccess(res, {
+      supported: true,
+      sourceLabel: "Riwayat Layar Akun (Cache Lokal)",
+      days,
+      timeZone,
+      historyActiveSeconds: fallbackState.osActiveSeconds,
+      sessionsToday: [],
+      lastBootIso: null,
+      dailySummaries: [
+        {
+          dateKey: fallbackState.dateKey,
+          totalActiveSeconds: fallbackState.osActiveSeconds,
+          totalActiveMinutes: fallbackState.osActiveMinutes,
+          sessions: [],
+        },
+      ],
+      overnightSleepEstimate: null,
+      syncedToDb: false,
+    });
   }
-
-  sendSuccess(res, {
-    ...history,
-    syncedToDb,
-  });
 });
 
 osLockRouter.post("/screentime/sync", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -266,13 +329,20 @@ osLockRouter.post("/screentime/sync", optionalAuth, async (req: AuthenticatedReq
     req.body && typeof req.body.clientSeconds === "number"
       ? req.body.clientSeconds
       : undefined;
-  const state = osLockService.getScreenTimeState(clientSeconds);
 
   if (req.user?.sub) {
+    let tz: string = env.APP_TIMEZONE;
+    try {
+      tz = await getUserTimeZone(req.user.sub);
+    } catch {
+      tz = env.APP_TIMEZONE;
+    }
+    const state = osLockService.getScreenTimeStateForUser(req.user.sub, clientSeconds, tz);
     try {
       const { syncedMinutes, mergedSeconds } = await syncUserScreenTimeWithDb(
         req.user.sub,
-        state.osActiveSeconds
+        state.osActiveSeconds,
+        tz
       );
       return sendSuccess(res, {
         ...state,
@@ -282,11 +352,11 @@ osLockRouter.post("/screentime/sync", optionalAuth, async (req: AuthenticatedReq
         persistedToDb: true,
       });
     } catch {
-      // Fallback ke state sensor lokal
+      return sendSuccess(res, state);
     }
   }
 
-  sendSuccess(res, state);
+  sendSuccess(res, osLockService.getScreenTimeState(clientSeconds));
 });
 
 osLockRouter.post("/arm", (req: Request, res: Response, next: NextFunction) => {

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { privacyConsentManager } from "@/utils/privacyConsent";
+import { getStoredActiveUserId } from "@/utils/userScopedStorage";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import type { AutoSleepRecordDTO, SleepDetectionSource } from "@/types";
 import {
@@ -65,15 +66,11 @@ class AutoSleepTracker {
   }
 
   private readStoredUserId(): string | null {
-    if (typeof localStorage === "undefined") return null;
-    try {
-      const raw = localStorage.getItem("cf_user_profile");
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { id?: string };
-      return typeof parsed?.id === "string" && parsed.id ? parsed.id : null;
-    } catch {
-      return null;
-    }
+    return getStoredActiveUserId();
+  }
+
+  private getLastActiveStorageKey(): string | null {
+    return this.activeUserId ? `${LAST_ACTIVE_TS_KEY}_${this.activeUserId}` : null;
   }
 
   private getTodayStorageKey(dateStr = getLocalTodayDateString()): string {
@@ -118,7 +115,6 @@ class AutoSleepTracker {
   private async hydrateFromBackend(expectedUserId: string) {
     const token = api.getToken();
     if (!token || token.startsWith("mock-jwt-")) {
-      await this.hydrateFromOsEventLog(expectedUserId);
       return;
     }
     try {
@@ -139,27 +135,12 @@ class AutoSleepTracker {
     } catch {
       // ignore offline error
     }
-
-    if (this.activeUserId === expectedUserId && this.record.sleepHours === 0) {
-      await this.hydrateFromOsEventLog(expectedUserId);
-    }
   }
 
   private async hydrateFromOsEventLog(expectedUserId: string | null) {
-    if (!privacyConsentManager.isOsScreenTimeAllowed()) return;
-    if (this.record.sleepHours > 0 || this.record.isConfirmed) return;
-    try {
-      const history = await screenTimeTracker.refreshBootHistoryRange(7, false);
-      if (expectedUserId !== null && this.activeUserId !== expectedUserId) return;
-      if (this.record.sleepHours > 0 || this.record.isConfirmed) return;
-
-      const converted = convertOsSleepEstimateToRecord(history?.overnightSleepEstimate, 5);
-      if (converted) {
-        this.setRecord(converted, Boolean(this.activeUserId));
-      }
-    } catch {
-      // Abaikan jika backend/OS Log tidak tersedia
-    }
+    // Dihapus dari fallback lintas akun agar akun baru/lain tidak mewarisi estimasi tidur dari OS/device bersama
+    void expectedUserId;
+    void convertOsSleepEstimateToRecord;
   }
 
   private createUnrecordedRecord(dateStr: string): AutoSleepRecordDTO {
@@ -205,7 +186,8 @@ class AutoSleepTracker {
     }
 
     const now = Date.now();
-    const lastActiveRaw = Number(localStorage.getItem(LAST_ACTIVE_TS_KEY) || 0);
+    const lastActiveKey = this.getLastActiveStorageKey();
+    const lastActiveRaw = lastActiveKey ? Number(localStorage.getItem(lastActiveKey) || 0) : 0;
     if (lastActiveRaw > 0 && now > lastActiveRaw) {
       const gapHours = (now - lastActiveRaw) / 3_600_000;
       if (gapHours >= 2.5 && gapHours <= 14.5) {
@@ -333,29 +315,33 @@ class AutoSleepTracker {
 
     this.evaluateOvernightGap(now);
     this.lastActivityWriteMs = now;
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(LAST_ACTIVE_TS_KEY, String(now));
+    const lastActiveKey = this.getLastActiveStorageKey();
+    if (typeof localStorage !== "undefined" && lastActiveKey) {
+      localStorage.setItem(lastActiveKey, String(now));
     }
   }
 
   private handleVisibilityOrWake() {
+    const lastActiveKey = this.getLastActiveStorageKey();
     if (typeof document !== "undefined" && document.hidden) {
       const now = Date.now();
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem(LAST_ACTIVE_TS_KEY, String(now));
+      if (typeof localStorage !== "undefined" && lastActiveKey) {
+        localStorage.setItem(lastActiveKey, String(now));
       }
       return;
     }
     const now = Date.now();
     this.evaluateOvernightGap(now);
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(LAST_ACTIVE_TS_KEY, String(now));
+    if (typeof localStorage !== "undefined" && lastActiveKey) {
+      localStorage.setItem(lastActiveKey, String(now));
     }
   }
 
   private evaluateOvernightGap(nowMs: number) {
     if (typeof localStorage === "undefined") return;
-    const lastActiveRaw = Number(localStorage.getItem(LAST_ACTIVE_TS_KEY) || 0);
+    const lastActiveKey = this.getLastActiveStorageKey();
+    if (!lastActiveKey) return;
+    const lastActiveRaw = Number(localStorage.getItem(lastActiveKey) || 0);
     if (!lastActiveRaw || nowMs <= lastActiveRaw) return;
 
     const gapHours = (nowMs - lastActiveRaw) / 3_600_000;

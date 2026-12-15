@@ -2163,10 +2163,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                   </div>
                   <div>
                     <h3 className="font-heading font-extrabold text-xl text-[#2F3A2E] leading-tight">
-                      Waktu Layar &amp; Log Nyala OS
+                      Waktu Layar &amp; Riwayat Akun
                     </h3>
                     <p className="text-xs text-[#636B60] mt-0.5">
-                      Sensor Idle OS Real-Time + {bootHistory?.sourceLabel || "OS Event Log"}
+                      Sensor Idle OS Real-Time &bull; {bootHistory?.sourceLabel || "Terisolasi per Akun"}
                     </p>
                   </div>
                 </div>
@@ -2212,7 +2212,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 <div className="grid grid-cols-2 gap-2.5">
                   <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
                     <span className="text-[11px] text-[#636B60] block">
-                      Log nyala laptop hari ini
+                      Waktu layar akun hari ini
                     </span>
                     <strong className="font-heading font-extrabold text-lg text-[#2F3A2E] block mt-1 tabular-nums">
                       {historyHours.toFixed(2).replace(".", ",")} jam
@@ -2252,7 +2252,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-bold text-[#2F3A2E]">
-                      Riwayat Aktivitas Desktop 7 Hari Terakhir
+                      Riwayat Waktu Layar Akun 7 Hari Terakhir
                     </p>
                     <p className="text-[11px] text-[#636B60]">
                       {formatDayLongLabel(activeDaySummary.dateKey)} &bull;{" "}
