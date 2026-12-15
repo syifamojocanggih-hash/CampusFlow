@@ -1,5 +1,4 @@
-import { PDFParse } from "pdf-parse";
-import { withParseTimeout } from "./fileValidation.ts";
+import { loadPdfParse, withParseTimeout } from "./fileValidation.ts";
 import { executeWithRetryAndBreaker, geminiCircuitBreaker } from "./resilience.ts";
 import { hashBufferSha256, KRS_CACHE_TTL_MS, krsParseCache } from "./cache.ts";
 import { z } from "zod";
@@ -296,6 +295,7 @@ export async function extractTextFromPdfBuffer(buffer: Buffer): Promise<string> 
     throw new AppError(400, "VALIDATION_ERROR", "File PDF kosong atau rusak.");
   }
   try {
+    const PDFParse = await loadPdfParse();
     const parser = new PDFParse({ data: buffer });
     const parsed = await withParseTimeout(
       parser.getText(),

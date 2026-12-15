@@ -1,7 +1,6 @@
-import { PDFParse } from "pdf-parse";
 import { z } from "zod";
 import { env } from "../config/env.ts";
-import { sanitizeDocumentTextForPrompt, withParseTimeout } from "./fileValidation.ts";
+import { loadPdfParse, sanitizeDocumentTextForPrompt, withParseTimeout } from "./fileValidation.ts";
 import { executeWithRetryAndBreaker, geminiCircuitBreaker } from "./resilience.ts";
 import {
   calculateAcademicLoadScore,
@@ -125,6 +124,7 @@ export async function extractTextFromPdf(buffer: Buffer): Promise<string> {
   }
 
   try {
+    const PDFParse = await loadPdfParse();
     const parser = new PDFParse({ data: buffer });
     const parsed = await withParseTimeout(
       parser.getText(),

@@ -145,3 +145,32 @@ export async function withParseTimeout<T>(
     if (timer) clearTimeout(timer);
   }
 }
+
+/**
+ * Lazy-load `pdf-parse` dengan polyfill minimal DOMMatrix/ImageData/Path2D agar
+ * runtime serverless (mis. Vercel tanpa `@napi-rs/canvas`) tidak crash saat startup.
+ */
+export async function loadPdfParse(): Promise<typeof import("pdf-parse").PDFParse> {
+  const g = globalThis as Record<string, unknown>;
+  if (typeof g.DOMMatrix === "undefined") {
+    g.DOMMatrix = class DOMMatrixPolyfill {
+      a = 1;
+      b = 0;
+      c = 0;
+      d = 1;
+      e = 0;
+      f = 0;
+      is2D = true;
+      isIdentity = true;
+      constructor(_init?: string | number[]) {}
+    };
+  }
+  if (typeof g.ImageData === "undefined") {
+    g.ImageData = class ImageDataPolyfill {};
+  }
+  if (typeof g.Path2D === "undefined") {
+    g.Path2D = class Path2DPolyfill {};
+  }
+  const mod = await import("pdf-parse");
+  return mod.PDFParse;
+}
