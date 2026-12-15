@@ -187,14 +187,14 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
 
           {/* Card 2: Recreational Screen Time */}
           <div className="learnova-card p-5 sm:p-6 space-y-4 border-[#E8DDCF]">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#2F3A2E]">
-                <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#2F3A2E] min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center shrink-0">
                   <Smartphone className="w-4 h-4" />
                 </div>
-                <span>Waktu Layar Non-Akademik / Hiburan</span>
+                <span className="leading-snug">Waktu Layar Non-Akademik / Hiburan</span>
               </div>
-              <div className="flex items-center gap-1.5 bg-[#FAF6F0] focus-within:bg-white border border-[#E8DDCF] focus-within:border-[#4A3B2C] rounded-xl px-2.5 py-1 transition-all shadow-xs">
+              <div className="flex items-center gap-1.5 bg-[#FAF6F0] focus-within:bg-white border border-[#E8DDCF] focus-within:border-[#4A3B2C] rounded-xl px-2.5 py-1 transition-all shadow-xs shrink-0">
                 <input
                   type="number"
                   min="0"

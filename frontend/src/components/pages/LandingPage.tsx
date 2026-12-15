@@ -486,7 +486,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#636B60]">
               3 Pilar Utama
             </span>
-            <h2 className="font-heading font-extrabold text-[13px] min-[420px]:text-base sm:text-2xl lg:text-[1.85rem] text-[#2F3A2E] whitespace-nowrap">
+            <h2 className="font-heading font-extrabold text-xl sm:text-2xl lg:text-[1.85rem] text-[#2F3A2E] leading-snug">
               Academic Strava &amp; Predictive Burnout Management
             </h2>
             <p className="text-xs text-[#636B60] leading-relaxed max-w-2xl mx-auto">

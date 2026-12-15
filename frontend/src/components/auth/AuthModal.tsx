@@ -144,7 +144,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     "w-full px-4 py-2.5 rounded-xl bg-white border border-[#DCE0D8] text-xs sm:text-[13px] text-[#1F2D22] placeholder-[#949B93] focus:outline-none focus:border-[#365338] focus:ring-2 focus:ring-[#365338]/15 transition-all";
 
   const consentBlock = (
-    <div className="rounded-xl bg-[#FAF6F0] border border-[#E6DFD1] px-3 py-2.5 flex items-start gap-2.5">
+    <div className="rounded-xl bg-[#FAF6F0] border border-[#E6DFD1] px-3 py-2.5 flex items-center gap-2">
       <button
         type="button"
         role="checkbox"
@@ -155,22 +155,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             setErrorMessage(null);
           }
         }}
-        className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${acceptedPolicy
+        className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${acceptedPolicy
           ? "bg-[#365338] border-[#365338] text-white"
           : "bg-white border-[#B9B0A0] hover:border-[#365338]"
           }`}
-        aria-label="Setujui Kebijakan Privasi dan Izin Perangkat CampusFlow"
+        aria-label="Setujui Kebijakan Privasi CampusFlow"
       >
         {acceptedPolicy && <Check className="w-3 h-3 stroke-[3]" />}
       </button>
-      <div className="text-[11px] text-[#4C564C] leading-snug">
+      <div className="text-[10px] min-[390px]:text-[10.5px] sm:text-[11px] text-[#4C564C] leading-tight whitespace-nowrap min-w-0">
         <span>Saya menyetujui </span>
         <button
           type="button"
           onClick={() => setShowPrivacyModal(true)}
-          className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer text-left"
+          className="inline font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
         >
-          Kebijakan Privasi, Izin Perangkat &amp; Batasan Aktivitas Wajar
+          Kebijakan Privasi
         </button>
         <span> CampusFlow.</span>
       </div>

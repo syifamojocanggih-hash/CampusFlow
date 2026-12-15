@@ -1363,10 +1363,10 @@ export const CoachView: React.FC<CoachViewProps> = ({
               </div>
 
               {/* Chat Input Bar */}
-              <div className="px-6 pb-6 pt-2 border-t border-[#E8DDCF]">
+              <div className="px-4 sm:px-6 pb-4 sm:pb-6 pt-2 border-t border-[#E8DDCF]">
                 <form
                   onSubmit={handleSendMessage}
-                  className="flex items-center gap-2 bg-white rounded-full border border-[#E8DDCF] pl-5 pr-2 py-2 focus-within:border-[#4A3B2C] transition-colors shadow-2xs"
+                  className="flex items-center gap-2 bg-white rounded-full border border-[#E8DDCF] pl-4 sm:pl-5 pr-2 py-2 focus-within:border-[#4A3B2C] transition-colors shadow-2xs"
                 >
                   <input
                     type="text"
@@ -1374,7 +1374,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
                     placeholder="Ceritakan yang sedang kamu rasakan..."
-                    className="flex-1 bg-transparent text-xs sm:text-sm text-[#2F3A2E] placeholder-[#636B60] focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-[#2F3A2E] placeholder-[#636B60] focus:outline-none"
                   />
                   {inputText.length >= 400 && (
                     <span className="text-[10px] font-semibold text-[#636B60] shrink-0">

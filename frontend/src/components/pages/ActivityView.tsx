@@ -156,11 +156,11 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     <div className="space-y-6 w-full pb-10">
       {/* Compact Top Bar: Sub-Tab Switcher & Streak Pill */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 p-1.5 bg-[#FAF6F0] rounded-2xl w-fit border border-[#E8DDCF]">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 p-1.5 bg-[#FAF6F0] rounded-2xl w-full sm:w-fit border border-[#E8DDCF]">
           <button
             type="button"
             onClick={() => setSubTab("pedometer")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
               subTab === "pedometer"
                 ? "bg-[#CFD8C4] text-[#2F3A2E] font-extrabold shadow-sm border border-[#BCC8AE]"
                 : "text-[#636B60] hover:text-[#2F3A2E] hover:bg-white/60"
@@ -173,7 +173,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab("checkin")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
               subTab === "checkin"
                 ? "bg-[#CFD8C4] text-[#2F3A2E] font-extrabold shadow-sm border border-[#BCC8AE]"
                 : "text-[#636B60] hover:text-[#2F3A2E] hover:bg-white/60"

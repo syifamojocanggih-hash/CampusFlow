@@ -526,7 +526,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       {/* ========================================================
           1. HERO CARD: STRAVA AKADEMIK & BURNOUT RISK INDEX (0-100)
           ======================================================== */}
-      <div className={`relative overflow-hidden rounded-[1.75rem] p-5 sm:p-7 md:p-8 pb-10 sm:pb-8 border shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] transition-all ${statusMeta.cardBg}`}>
+      <div className={`relative overflow-hidden rounded-[1.75rem] p-5 sm:p-7 md:p-8 border shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] transition-all ${statusMeta.cardBg}`}>
         {/* Subtle Layered Wave Decoration (Bottom Background) */}
         <svg
           aria-hidden="true"
@@ -546,9 +546,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           />
         </svg>
 
-        {/* Dynamic Celestial Sky Illustration: Strolling Sun/Moon Above 2 Layered Clouds */}
+        {/* Dynamic Celestial Sky Illustration: Top-right beside ring on mobile, bottom-right on sm+/desktop */}
         <div
-          className="absolute right-0 sm:right-6 bottom-0 sm:bottom-1 w-36 h-20 sm:w-56 sm:h-32 md:w-72 md:h-36 opacity-55 sm:opacity-95 select-none pointer-events-auto z-0 group cursor-pointer flex items-end justify-center"
+          className="absolute top-12 right-2 sm:top-auto sm:bottom-1 sm:right-6 w-52 h-32 sm:w-56 sm:h-32 md:w-72 md:h-36 opacity-95 select-none pointer-events-auto z-0 group cursor-pointer flex items-end justify-center"
           onClick={handleToggleTimeOfDay}
           title={isDayTime ? "Suasana Pagi/Siang ☀️ • Klik untuk beralih ke Malam" : "Suasana Malam 🌙 • Klik untuk beralih ke Siang"}
         >
@@ -881,7 +881,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
         </div>
 
         {/* Top-Right Unified Capsule: In-flow on small screens so it never overlaps the gauge; floating top-right on md+ */}
-        <div className="relative z-20 flex justify-end mb-4 md:mb-0 md:absolute md:top-5 md:right-6 select-none">
+        <div className="relative z-20 flex justify-end mb-3 sm:mb-4 md:mb-0 md:absolute md:top-5 md:right-6 select-none">
           <div className="inline-flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/95 hover:bg-white backdrop-blur-md border border-white/95 shadow-xs text-[#2F3A2E] transition-all max-w-full">
             {/* Live Digital Clock */}
             <div className="flex items-center gap-1.5">
@@ -1272,7 +1272,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             </div>
 
             {/* KRS Load Summary Bar */}
-            <div className="pt-3 border-t border-[#E8DDCF] flex items-center justify-between text-xs mt-4">
+            <div className="pt-3 border-t border-[#E8DDCF] flex flex-wrap items-center justify-between gap-2 text-xs mt-4">
               <span className="text-[#636B60]">
                 Total Bobot SKS Ditampilkan:{" "}
                 <strong>{displayedSchedules.reduce((acc, s) => acc + s.creditHours, 0)} SKS</strong>
@@ -1374,8 +1374,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           5. KRS SCHEDULE MODAL (Smart Academic Planner & PDF Parser)
           ======================================================== */}
       {isKrsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#E8DDCF] space-y-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-6 shadow-2xl border border-[#E8DDCF] space-y-5 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E8DDCF]">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#E8DDCF] flex items-center justify-center text-[#2F3A2E]">
@@ -1558,7 +1558,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                               onChange={(e) =>
                                 handleUpdatePreviewItem(idx, { subject_name: e.target.value })
                               }
-                              className="flex-1 px-2.5 py-1 rounded-lg bg-white border border-[#E8DDCF] font-bold text-xs text-[#2F3A2E]"
+                              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white border border-[#E8DDCF] font-bold text-xs text-[#2F3A2E]"
                               placeholder="Nama Mata Kuliah"
                             />
                             <button
@@ -1571,7 +1571,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <select
                               value={item.day_of_week}
                               onChange={(e) =>
@@ -1673,7 +1673,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-[#2F3A2E] mb-1">
                       Hari Perkuliahan
@@ -1722,7 +1722,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 </div>
 
                 {/* Toggles */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[#FAF6F0] border border-[#E8DDCF] cursor-pointer text-xs font-semibold text-[#2F3A2E]">
                     <input
                       type="checkbox"
@@ -1866,8 +1866,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               </div>
 
               {/* Hero Sleep Summary Card */}
-              <div className="rounded-[1.6rem] bg-[#FAF6F0] border border-[#ECE5DA] p-5 space-y-4">
-                <div className="flex items-end justify-between gap-3">
+              <div className="rounded-[1.6rem] bg-[#FAF6F0] border border-[#ECE5DA] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <span className="text-xs font-medium text-[#636B60] block">
                       Tidur bersih
@@ -1904,7 +1904,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 </div>
 
                 {/* 3 Metric Sub-Cards */}
-                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                   <div className="rounded-2xl bg-white border border-[#ECE5DA] px-3.5 py-3">
                     <span className="text-[11px] text-[#636B60] block leading-snug">
                       Terakhir aktif malam
@@ -1938,7 +1938,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               {/* Coba simulasi */}
               <div className="space-y-2.5">
                 <p className="text-sm font-bold text-[#2F3A2E]">Coba simulasi</p>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -2005,8 +2005,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               >
                 <div className="space-y-2.5">
                   <p className="text-sm font-bold text-[#2F3A2E]">Atur manual</p>
-                  <div className="grid grid-cols-12 gap-2.5">
-                    <div className="col-span-5">
+                  <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                    <div className="col-span-1 sm:col-span-5">
                       <label className="block text-xs font-medium text-[#636B60] mb-1.5">
                         Layar mati
                       </label>
@@ -2014,10 +2014,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                         type="time"
                         value={customBedTime}
                         onChange={(e) => setCustomBedTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
+                        className="w-full px-3 sm:px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
                       />
                     </div>
-                    <div className="col-span-4">
+                    <div className="col-span-1 sm:col-span-4">
                       <label className="block text-xs font-medium text-[#636B60] mb-1.5">
                         Layar aktif
                       </label>
@@ -2025,10 +2025,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                         type="time"
                         value={customWakeTime}
                         onChange={(e) => setCustomWakeTime(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
+                        className="w-full px-3 sm:px-3.5 py-2.5 text-sm font-semibold bg-white border border-[#E8DDCF] focus:border-[#2F3A2E] focus:outline-none rounded-2xl text-[#2F3A2E] tabular-nums"
                       />
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-2 sm:col-span-3">
                       <label className="block text-xs font-medium text-[#636B60] mb-1.5 truncate">
                         Latensi (menit)
                       </label>

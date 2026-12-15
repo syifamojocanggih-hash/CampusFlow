@@ -1207,7 +1207,7 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
           }
         >
           <div
-            className={`relative bg-[#1E3328] overflow-hidden transition-all duration-300 flex items-center justify-center ${
+            className={`relative bg-[#1E3328] overflow-hidden transition-all duration-300 flex items-center justify-center min-h-[260px] sm:min-h-0 ${
               isBreakLocked
                 ? "aspect-video w-full rounded-[1.5rem]"
                 : isWarningActive
@@ -1299,8 +1299,8 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
             {/* Need Initial Calibration Banner (only when not in break lock) */}
             {!baseline && !isCalibrating && !isInitializing && !isBreakLocked && (
-              <div className="absolute inset-0 bg-slate-900/80 z-10 flex flex-col items-center justify-center text-white p-6 text-center space-y-3">
-                <Camera className="w-12 h-12 text-blue-400 mx-auto" />
+              <div className="absolute inset-0 bg-slate-900/80 z-10 flex flex-col items-center justify-center text-white p-4 sm:p-6 text-center space-y-2.5 sm:space-y-3">
+                <Camera className="w-10 h-10 sm:w-12 sm:h-12 text-blue-400 mx-auto" />
                 <h4 className="font-heading font-bold text-base">Posisi Duduk Belum Diatur</h4>
                 <p className="text-xs text-slate-300 max-w-md">
                   Kamera memerlukan waktu 5 detik untuk mengenali posisi duduk tegak alami Anda sebelum mulai mendeteksi postur.
@@ -1316,8 +1316,8 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
             {/* Camera Off Prompt when Baseline exists */}
             {baseline && !isCameraActive && !isCalibrating && !isInitializing && !isBreakLocked && !cameraPermissionError && (
-              <div className="absolute inset-0 bg-slate-900/80 z-10 flex flex-col items-center justify-center text-white p-6 text-center space-y-3">
-                <Camera className="w-12 h-12 text-emerald-400 mx-auto" />
+              <div className="absolute inset-0 bg-slate-900/80 z-10 flex flex-col items-center justify-center text-white p-4 sm:p-6 text-center space-y-2.5 sm:space-y-3">
+                <Camera className="w-10 h-10 sm:w-12 sm:h-12 text-emerald-400 mx-auto" />
                 <h4 className="font-heading font-bold text-base">Kamera Siap Memantau</h4>
                 <p className="text-xs text-slate-300 max-w-md">
                   Baseline postur Anda sudah tersimpan. Nyalakan kamera untuk mulai memantau postur dan screen time.

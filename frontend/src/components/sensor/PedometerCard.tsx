@@ -385,15 +385,15 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   return (
     <div className={`space-y-6 ${className}`}>
       {/* 1. Main Pedometer Route & Metrics Card */}
-      <div className="learnova-card p-6 border-[#E8DDCF] bg-white space-y-6">
+      <div className="learnova-card p-4 sm:p-6 border-[#E8DDCF] bg-white space-y-6">
         {/* Header + Mode Aktivitas Sensor */}
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
                 <Footprints className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E] leading-tight">
                   Penghitung Langkah Otomatis
                 </h3>
@@ -403,8 +403,8 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
               </div>
             </div>
 
-            {/* Mode Aktivitas Pill Switcher */}
-            <div className="flex flex-wrap items-center gap-1.5 bg-[#FAF6F0] p-1.5 rounded-2xl border border-[#E8DDCF]">
+            {/* Mode Aktivitas Pill Switcher (1 baris utuh) */}
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 bg-[#FAF6F0] p-1 sm:p-1.5 rounded-2xl border border-[#E8DDCF] w-full sm:w-fit shrink-0 overflow-x-auto">
               {(Object.keys(ACTIVITY_PROFILES) as ActivityMode[]).map((modeKey) => {
                 const prof = ACTIVITY_PROFILES[modeKey];
                 const active = activityMode === modeKey;
@@ -413,7 +413,7 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
                     key={modeKey}
                     type="button"
                     onClick={() => handleSelectActivityMode(modeKey)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`flex-1 sm:flex-none whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer text-center ${
                       active
                         ? "bg-[#243B2E] text-white shadow-2xs"
                         : "text-[#526053] hover:text-[#1D3127] hover:bg-white"

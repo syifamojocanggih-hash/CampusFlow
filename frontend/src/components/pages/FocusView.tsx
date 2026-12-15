@@ -877,7 +877,7 @@ export const FocusView: React.FC = () => {
       {/* ========================================================
           3. SUPPORTING FEATURE 1: TARGET TUGAS SESI INI (Checklist)
           ======================================================== */}
-      <div className="bg-white rounded-3xl p-6 border border-[#E8DDCF] shadow-xs space-y-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-6 border border-[#E8DDCF] shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E8DDCF] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center font-bold">
@@ -912,13 +912,13 @@ export const FocusView: React.FC = () => {
             return (
               <div
                 key={task.id}
-                className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                className={`p-3 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${
                   isSelected
                     ? "bg-[#CFD8C4]/20 border-[#BCC8AE]"
                     : "bg-[#FAF6F0] border-[#E8DDCF] hover:bg-white"
                 }`}
               >
-                <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="flex items-center gap-3 flex-1 min-w-0 w-full">
                   <button
                     type="button"
                     onClick={() => handleToggleTask(task.id)}
@@ -947,7 +947,7 @@ export const FocusView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center justify-end sm:justify-start gap-2 shrink-0 pl-8 sm:pl-0">
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white border border-[#E8DDCF] text-[#636B60]">
                     {task.tag}
                   </span>
@@ -977,31 +977,33 @@ export const FocusView: React.FC = () => {
         </div>
 
         {/* Add New Task Form */}
-        <form onSubmit={handleAddTask} className="flex gap-2 pt-1">
+        <form onSubmit={handleAddTask} className="flex flex-col sm:flex-row gap-2 pt-1">
           <input
             type="text"
             value={newTaskInput}
             onChange={(e) => setNewTaskInput(e.target.value)}
             placeholder="Tambah tugas belajar baru..."
-            className="flex-1 px-3.5 py-2 rounded-xl text-xs sm:text-sm bg-[#FAF6F0] border border-[#E8DDCF] focus:outline-none focus:border-[#2F3A2E] text-[#2F3A2E]"
+            className="w-full sm:flex-1 min-w-0 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs sm:text-sm bg-[#FAF6F0] border border-[#E8DDCF] focus:outline-none focus:border-[#2F3A2E] text-[#2F3A2E]"
           />
-          <select
-            value={newTaskTag}
-            onChange={(e) => setNewTaskTag(e.target.value)}
-            className="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] focus:outline-none"
-          >
-            <option value="Tugas">Tugas</option>
-            <option value="Praktikum">Praktikum</option>
-            <option value="Ujian">Ujian</option>
-            <option value="Skripsi">Skripsi</option>
-          </select>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-bold text-xs transition-colors flex items-center gap-1.5 shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={newTaskTag}
+              onChange={(e) => setNewTaskTag(e.target.value)}
+              className="flex-1 sm:flex-none px-2.5 py-2.5 sm:py-2 rounded-xl text-xs font-bold bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] focus:outline-none"
+            >
+              <option value="Tugas">Tugas</option>
+              <option value="Praktikum">Praktikum</option>
+              <option value="Ujian">Ujian</option>
+              <option value="Skripsi">Skripsi</option>
+            </select>
+            <button
+              type="submit"
+              className="px-4 py-2.5 sm:py-2 rounded-xl bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-bold text-xs transition-colors flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Tambah</span>
+            </button>
+          </div>
         </form>
       </div>
 
@@ -1063,12 +1065,12 @@ export const FocusView: React.FC = () => {
             )}
 
             {/* Modal Footer Reassurance */}
-            <div className="pt-2 flex items-center justify-between text-xs text-[#636B60]">
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#636B60]">
               <span>Kamera otomatis dimatikan setelah pose peregangan selesai.</span>
               <button
                 type="button"
                 onClick={() => setIsActiveBreakOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#FAF6F0] hover:bg-[#FAF6F0] text-[#2F3A2E] font-bold text-xs transition-colors"
+                className="px-4 py-2 rounded-xl bg-[#FAF6F0] hover:bg-[#FAF6F0] text-[#2F3A2E] font-bold text-xs transition-colors shrink-0"
               >
                 Selesai / Tutup
               </button>

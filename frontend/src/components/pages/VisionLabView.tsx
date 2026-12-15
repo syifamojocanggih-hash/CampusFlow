@@ -26,13 +26,13 @@ export const VisionLabView: React.FC<VisionLabViewProps> = ({
   return (
     <div className="space-y-6 w-full pb-12">
       {/* Header Banner */}
-      <div className="learnova-card p-6 border-[#E8DDCF] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
+      <div className="learnova-card p-4 sm:p-6 border-[#E8DDCF] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           <div className="w-12 h-12 rounded-2xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
             <FlaskConical className="w-6 h-6" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-heading font-extrabold text-xl text-[#2F3A2E]">
                 Vision Guard &amp; Pedometer Lab
               </h2>
@@ -78,7 +78,7 @@ export const VisionLabView: React.FC<VisionLabViewProps> = ({
       {/* Emitted Payload Inspector */}
       {lastPayload && (
         <section className="bg-[#CFD8C4] text-[#2F3A2E] rounded-3xl p-6 border border-[#E8DDCF] shadow-xl space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-[#C9DCE6]" />
               <h4 className="font-heading font-semibold text-sm text-white">

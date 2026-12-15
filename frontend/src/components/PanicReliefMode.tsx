@@ -41,13 +41,13 @@ export const PanicReliefMode: React.FC<PanicReliefModeProps> = ({ onClose, onCom
   const progressPercent = ((totalSeconds - remainingSec) / totalSeconds) * 100;
 
   return (
-    <div className="bg-white rounded-3xl p-6 sm:p-8 text-[#2F3A2E] shadow-card max-w-lg mx-auto space-y-6 relative overflow-hidden border border-[#E8DDCF]">
+    <div className="bg-white rounded-3xl p-4 sm:p-8 text-[#2F3A2E] shadow-card max-w-lg mx-auto space-y-6 relative overflow-hidden border border-[#E8DDCF]">
       {/* Decorative ambient lights */}
       <div className="absolute top-0 right-0 w-48 h-48 bg-[#E8DDCF]/25 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-48 h-48 bg-[#E8DDCF]/25 rounded-full blur-3xl pointer-events-none" />
 
       {/* Header controls */}
-      <div className="flex items-center justify-between relative z-10">
+      <div className="flex flex-wrap items-center justify-between gap-2 relative z-10">
         <button
           onClick={onClose}
           className="flex items-center gap-1.5 text-xs text-[#2F3A2E] hover:bg-[#CFD8C4] font-bold transition-colors bg-[#FAF6F0] px-3 py-1.5 rounded-xl border border-[#E8DDCF]"
@@ -97,7 +97,7 @@ export const PanicReliefMode: React.FC<PanicReliefModeProps> = ({ onClose, onCom
       </div>
 
       {/* Action Controls */}
-      <div className="flex items-center justify-center gap-3 relative z-10">
+      <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 relative z-10">
         <button
           onClick={() => setIsRunning(!isRunning)}
           className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-xs font-extrabold transition-all shadow-sm cursor-pointer ${
