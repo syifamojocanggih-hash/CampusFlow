@@ -11,6 +11,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import type { UserProfileDTO } from "@/types";
 
 interface ProfileViewProps {
@@ -49,8 +50,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [department, setDepartment] = useState(currentUser?.department || "Teknik Informatika");
   const [semester, setSemester] = useState("Semester 3");
   const [weeklyMetsTarget, setWeeklyMetsTarget] = useState(currentUser?.weeklyMetsTarget ?? 1500);
+  const avatarColorStorageKey = getUserScopedKey("cf_avatar_color", currentUser?.id);
   const [selectedAvatarColor, setSelectedAvatarColor] = useState(
-    localStorage.getItem("cf_avatar_color") || "#F2D3D1"
+    localStorage.getItem(avatarColorStorageKey) || "#F2D3D1"
   );
 
   // Status feedback
@@ -65,12 +67,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setEmail(currentUser.email);
       setDepartment(currentUser.department);
       setWeeklyMetsTarget(currentUser.weeklyMetsTarget ?? 1500);
+      setSelectedAvatarColor(
+        localStorage.getItem(getUserScopedKey("cf_avatar_color", currentUser.id)) || "#F2D3D1"
+      );
     }
   }, [currentUser]);
 
   const handleAvatarColorSelect = (hex: string) => {
     setSelectedAvatarColor(hex);
-    localStorage.setItem("cf_avatar_color", hex);
+    localStorage.setItem(avatarColorStorageKey, hex);
   };
 
   const handleSave = async (e: React.FormEvent) => {

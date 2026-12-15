@@ -7,6 +7,7 @@ import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { resolveTimeZone } from "../../../shared/date/localDate.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
+import { osLockService } from "../services/osLockService.ts";
 import { privacyConsentStore } from "../services/privacyConsentStore.ts";
 
 export const usersRouter = Router();
@@ -177,6 +178,7 @@ usersRouter.delete("/me/data", requireAuth, async (req: AuthenticatedRequest, re
   ]);
 
   privacyConsentStore.clear(userId);
+  osLockService.clearUserScreenTime(userId);
   invalidateUserReadCache(userId);
   sendSuccess(res, { cleared: true });
 });

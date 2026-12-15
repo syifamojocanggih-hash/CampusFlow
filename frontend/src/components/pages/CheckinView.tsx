@@ -3,6 +3,7 @@ import { ClipboardCheck, Moon, Check, Smartphone, Activity, Sparkles } from "luc
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import {
   autoSleepTracker,
   useAutoSleep,
@@ -57,7 +58,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
       pss4Answers: pss4AnswersPayload,
     });
     try {
-      localStorage.setItem("campusflow_last_checkin_date", todayKey);
+      localStorage.setItem(getUserScopedKey("campusflow_last_checkin_date"), todayKey);
       window.dispatchEvent(new CustomEvent("campusflow:wellbeing-submitted"));
     } catch {}
     setSubmitted(true);

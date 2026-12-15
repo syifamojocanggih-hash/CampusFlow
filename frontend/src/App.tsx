@@ -37,6 +37,7 @@ import {
   unsubscribeWebPush,
 } from "@/utils/webPushClient";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import { api } from "@/lib/api";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 import { Lock, Play, ShieldAlert, Square, Timer } from "lucide-react";
@@ -80,7 +81,7 @@ export function App() {
   const [coachActivityGuidance, setCoachActivityGuidance] = useState<CoachGuidancePayload | null>(
     () => {
       try {
-        const raw = localStorage.getItem("campusflow_active_coach_guidance_v1");
+        const raw = localStorage.getItem(getUserScopedKey("campusflow_active_coach_guidance_v1"));
         if (raw) return JSON.parse(raw) as CoachGuidancePayload;
       } catch {}
       return null;
@@ -133,7 +134,9 @@ export function App() {
   }, [isLandingPage]);
 
   useEffect(() => {
-    autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
+    const activeId = isLandingPage ? null : (user?.id ?? null);
+    screenTimeTracker.setActiveUser(activeId);
+    autoSleepTracker.setActiveUser(activeId);
     privacyConsentManager.setActiveUser(isLandingPage ? null : user);
   }, [isLandingPage, user]);
 
@@ -171,17 +174,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!user?.id) return;
     try {
+      const key = getUserScopedKey("campusflow_active_coach_guidance_v1", user.id);
       if (coachActivityGuidance) {
-        localStorage.setItem(
-          "campusflow_active_coach_guidance_v1",
-          JSON.stringify(coachActivityGuidance)
-        );
+        localStorage.setItem(key, JSON.stringify(coachActivityGuidance));
       } else {
-        localStorage.removeItem("campusflow_active_coach_guidance_v1");
+        localStorage.removeItem(key);
       }
     } catch {}
-  }, [coachActivityGuidance]);
+  }, [coachActivityGuidance, user?.id]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -198,9 +200,12 @@ export function App() {
     localStorage.removeItem("campusflow_verified_breaks");
     localStorage.removeItem("campusflow_last_checkin_date");
     localStorage.removeItem("campusflow_pedometer_steps");
+    screenTimeTracker.setActiveUser(null);
     autoSleepTracker.setActiveUser(null);
     privacyConsentManager.setActiveUser(null);
+    void osScreenLock.disarmTimer();
     resetCoachChatSession();
+    setCoachActivityGuidance(null);
     setVisionPresetStretch(undefined);
     setVisionAutoOpenBreak(false);
     setVisionLockToPreset(false);
@@ -214,6 +219,23 @@ export function App() {
       <LandingPage
         onEnterApp={() => setIsLandingPage(false)}
         onLoginSuccess={(loggedInUser) => {
+          try {
+            localStorage.setItem("cf_user_profile", JSON.stringify(loggedInUser));
+          } catch {}
+          screenTimeTracker.setActiveUser(loggedInUser.id);
+          autoSleepTracker.setActiveUser(loggedInUser.id);
+          privacyConsentManager.setActiveUser(loggedInUser);
+          resetCoachChatSession();
+          try {
+            const rawGuidance = localStorage.getItem(
+              getUserScopedKey("campusflow_active_coach_guidance_v1", loggedInUser.id)
+            );
+            setCoachActivityGuidance(
+              rawGuidance ? (JSON.parse(rawGuidance) as CoachGuidancePayload) : null
+            );
+          } catch {
+            setCoachActivityGuidance(null);
+          }
           setUser(loggedInUser);
           setIsLandingPage(false);
         }}

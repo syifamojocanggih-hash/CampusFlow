@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { getStoredActiveUserId } from "@/utils/userScopedStorage";
 import {
   PRIVACY_POLICY_VERSION,
   createBasicOnlyConsent,
@@ -40,31 +41,22 @@ class PrivacyConsentManager {
   }
 
   private readStoredUserId(): string | null {
-    if (typeof localStorage === "undefined") return null;
-    try {
-      const raw = localStorage.getItem("cf_user_profile");
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { id?: string };
-      return typeof parsed?.id === "string" && parsed.id ? parsed.id : null;
-    } catch {
-      return null;
-    }
+    return getStoredActiveUserId();
   }
 
   private loadFromStorage(userId?: string | null): PrivacyConsentPreferences | null {
     if (typeof localStorage === "undefined") return null;
-    const keys = userId ? [getStorageKey(userId), CONSENT_GLOBAL_KEY] : [CONSENT_GLOBAL_KEY];
-    for (const key of keys) {
-      try {
-        const raw = localStorage.getItem(key);
-        if (!raw) continue;
-        const parsed = JSON.parse(raw) as PrivacyConsentPreferences;
-        if (parsed && typeof parsed.coreAccepted === "boolean" && parsed.policyVersion) {
-          return parsed;
-        }
-      } catch {
-        // Abaikan storage korup
+    const cleanId = userId?.trim() || null;
+    const key = cleanId ? getStorageKey(cleanId) : CONSENT_GLOBAL_KEY;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as PrivacyConsentPreferences;
+      if (parsed && typeof parsed.coreAccepted === "boolean" && parsed.policyVersion) {
+        return parsed;
       }
+    } catch {
+      // Abaikan storage korup
     }
     return null;
   }
@@ -72,14 +64,12 @@ class PrivacyConsentManager {
   private persistLocally(prefs: PrivacyConsentPreferences | null, userId?: string | null): void {
     if (typeof localStorage === "undefined") return;
     try {
-      const userKey = getStorageKey(userId);
+      const cleanId = userId?.trim() || null;
+      const userKey = getStorageKey(cleanId);
       if (prefs) {
-        const serialized = JSON.stringify(prefs);
-        localStorage.setItem(userKey, serialized);
-        localStorage.setItem(CONSENT_GLOBAL_KEY, serialized);
+        localStorage.setItem(userKey, JSON.stringify(prefs));
       } else {
         localStorage.removeItem(userKey);
-        localStorage.removeItem(CONSENT_GLOBAL_KEY);
       }
     } catch {
       // Abaikan kegagalan kuota penyimpanan

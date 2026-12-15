@@ -20,6 +20,7 @@ import { getZonedDateParts } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { useAutoSleep } from "@/utils/autoSleepTracker";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
 
 export interface CoachGuidancePayload {
@@ -207,9 +208,12 @@ const COACH_SESSIONS_STORAGE_KEY = "campusflow_coach_chat_history_v1";
 const COACH_ACTIVE_SESSION_KEY = "campusflow_coach_active_session_v1";
 const MAX_SAVED_SESSIONS = 20;
 
+const getCoachSessionsKey = () => getUserScopedKey(COACH_SESSIONS_STORAGE_KEY);
+const getCoachActiveSessionKey = () => getUserScopedKey(COACH_ACTIVE_SESSION_KEY);
+
 function loadStoredSessions(): CoachChatSession[] {
   try {
-    const raw = localStorage.getItem(COACH_SESSIONS_STORAGE_KEY);
+    const raw = localStorage.getItem(getCoachSessionsKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as CoachChatSession[]) : [];
@@ -221,7 +225,7 @@ function loadStoredSessions(): CoachChatSession[] {
 function saveStoredSessions(sessions: CoachChatSession[]): void {
   try {
     localStorage.setItem(
-      COACH_SESSIONS_STORAGE_KEY,
+      getCoachSessionsKey(),
       JSON.stringify(sessions.slice(0, MAX_SAVED_SESSIONS))
     );
   } catch {
@@ -313,7 +317,7 @@ function persistAndCacheCoachMessages(sessionId: string, nextMessages: ChatMessa
   }
   if (nextMessages.length > 0) {
     try {
-      localStorage.setItem(COACH_ACTIVE_SESSION_KEY, sessionId);
+      localStorage.setItem(getCoachActiveSessionKey(), sessionId);
     } catch {
       // Ignore
     }
@@ -340,7 +344,7 @@ export function resetCoachChatSession(): void {
   cachedIsTyping = false;
   cachedTypingStartedAt = null;
   try {
-    localStorage.removeItem(COACH_ACTIVE_SESSION_KEY);
+    localStorage.removeItem(getCoachActiveSessionKey());
   } catch {
     // Ignore
   }
@@ -455,7 +459,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     if (messages.length === 0) return;
 
     try {
-      localStorage.setItem(COACH_ACTIVE_SESSION_KEY, activeSessionId);
+      localStorage.setItem(getCoachActiveSessionKey(), activeSessionId);
     } catch {
       // Ignore
     }
@@ -510,7 +514,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
     setIsFullChatMode(true);
     setShowHistoryPanel(false);
     try {
-      localStorage.setItem(COACH_ACTIVE_SESSION_KEY, session.id);
+      localStorage.setItem(getCoachActiveSessionKey(), session.id);
     } catch {
       // Ignore
     }

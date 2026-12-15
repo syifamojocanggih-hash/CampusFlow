@@ -9,6 +9,7 @@ import {
   type OsBootHistorySummary,
   type OvernightSleepEstimate,
 } from "./osEventLogParser.ts";
+import { privacyConsentStore } from "./privacyConsentStore.ts";
 
 function resolveDefaultFrontendUrl(): string {
   const candidate = env.FRONTEND_URL || allowedCorsOrigins[0];
@@ -140,12 +141,20 @@ function getLocalTodayDateKey(d: Date = new Date()): string {
 }
 
 const OS_IDLE_THRESHOLD_SECONDS = 180; // 3 menit tanpa input mouse/keyboard di seluruh OS = Idle
+const USER_ACTIVE_WINDOW_MS = 20_000; // Akun hanya mengakumulasi detik OS jika aktif polling dalam 20 detik terakhir
 const OS_SCREENTIME_STATE_FILE = path.resolve(
   process.cwd(),
   "node_modules",
   ".cache",
-  "os-screentime.json"
+  "os-screentime-by-user.json"
 );
+
+interface UserScreenTimeEntry {
+  dateKey: string;
+  timeZone: string;
+  seconds: number;
+  lastSeenMs: number;
+}
 
 class OsLockService {
   private isLocked = false;
@@ -170,9 +179,8 @@ class OsLockService {
   private firefoxAvailable: boolean = isFirefoxInstalled();
   private skipHostEnforcer = false;
 
-  // OS-Level Screen Time Tracking State
-  private screenTimeDateKey: string = getLocalTodayDateKey();
-  private osActiveSecondsToday = 0;
+  // OS-Level Screen Time Tracking State (terisolasi per userId, bukan per device global)
+  private userScreenTime = new Map<string, UserScreenTimeEntry>();
   private osIdleSeconds = 0;
   private lastScreenTimeTickMs: number = Date.now();
   private lastScreenTimePersistMs = 0;
@@ -199,14 +207,29 @@ class OsLockService {
   }
 
   private loadPersistedScreenTime(): void {
-    const todayKey = getLocalTodayDateKey();
-    this.screenTimeDateKey = todayKey;
     try {
       if (fs.existsSync(OS_SCREENTIME_STATE_FILE)) {
         const raw = fs.readFileSync(OS_SCREENTIME_STATE_FILE, "utf-8");
-        const parsed = JSON.parse(raw) as { dateKey?: string; osActiveSeconds?: number };
-        if (parsed.dateKey === todayKey && typeof parsed.osActiveSeconds === "number") {
-          this.osActiveSecondsToday = Math.max(0, Math.floor(parsed.osActiveSeconds));
+        const parsed = JSON.parse(raw) as {
+          users?: Record<string, Partial<UserScreenTimeEntry>>;
+        };
+        if (parsed?.users && typeof parsed.users === "object") {
+          for (const [userId, entry] of Object.entries(parsed.users)) {
+            if (!userId || !entry || typeof entry !== "object") continue;
+            const timeZone =
+              typeof entry.timeZone === "string" && entry.timeZone.trim()
+                ? entry.timeZone.trim()
+                : env.APP_TIMEZONE;
+            const todayKey = getLocalDateKey(new Date(), timeZone);
+            if (entry.dateKey === todayKey && typeof entry.seconds === "number") {
+              this.userScreenTime.set(userId, {
+                dateKey: todayKey,
+                timeZone,
+                seconds: Math.max(0, Math.floor(entry.seconds)),
+                lastSeenMs: 0,
+              });
+            }
+          }
         }
       }
     } catch {
@@ -215,6 +238,7 @@ class OsLockService {
   }
 
   private persistScreenTime(force = false): void {
+    if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) return;
     const now = Date.now();
     if (!force && now - this.lastScreenTimePersistMs < 10_000) return;
     this.lastScreenTimePersistMs = now;
@@ -223,11 +247,14 @@ class OsLockService {
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
+      const usersObj: Record<string, UserScreenTimeEntry> = {};
+      for (const [userId, entry] of this.userScreenTime.entries()) {
+        usersObj[userId] = entry;
+      }
       fs.writeFileSync(
         OS_SCREENTIME_STATE_FILE,
         JSON.stringify({
-          dateKey: this.screenTimeDateKey,
-          osActiveSeconds: this.osActiveSecondsToday,
+          users: usersObj,
           updatedAt: new Date(now).toISOString(),
         }),
         "utf-8"
@@ -237,13 +264,34 @@ class OsLockService {
     }
   }
 
+  private getOrInitUserScreenEntry(
+    userId: string,
+    timeZone = env.APP_TIMEZONE
+  ): UserScreenTimeEntry {
+    const tz = timeZone?.trim() || env.APP_TIMEZONE;
+    const todayKey = getLocalDateKey(new Date(), tz);
+    const existing = this.userScreenTime.get(userId);
+    if (!existing || existing.dateKey !== todayKey) {
+      const fresh: UserScreenTimeEntry = {
+        dateKey: todayKey,
+        timeZone: tz,
+        seconds: 0,
+        lastSeenMs: 0,
+      };
+      this.userScreenTime.set(userId, fresh);
+      return fresh;
+    }
+    if (existing.timeZone !== tz) {
+      existing.timeZone = tz;
+    }
+    return existing;
+  }
+
   startScreenTimeDaemon(): void {
     if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) return;
     if (this.screenTimeInterval) return;
 
     this.lastScreenTimeTickMs = Date.now();
-    // Sinkronkan riwayat nyala laptop hari ini dari OS Event Log saat startup
-    void this.refreshBootHistory(true);
 
     // Di Windows, PowerShell startup sedikit lebih berat sehingga interval 6 detik menjaga CPU tetap ringan
     const intervalMs = process.platform === "win32" ? 6000 : 3000;
@@ -303,11 +351,6 @@ class OsLockService {
           lastBootIso: rangeSummary.lastBootIso,
         };
         this.lastBootHistoryFetchMs = this.lastBootHistoryRangeFetchMs;
-
-        if (rangeSummary.historyActiveSeconds > this.osActiveSecondsToday) {
-          this.osActiveSecondsToday = rangeSummary.historyActiveSeconds;
-          this.persistScreenTime(true);
-        }
         return rangeSummary;
       })
       .finally(() => {
@@ -418,27 +461,37 @@ public class IdleTime {
 
     try {
       const now = Date.now();
-      const todayKey = getLocalTodayDateKey(new Date(now));
-
-      if (this.screenTimeDateKey !== todayKey) {
-        this.screenTimeDateKey = todayKey;
-        this.osActiveSecondsToday = 0;
-        this.lastBootHistoryFetchMs = 0;
-      }
-
-      if (now - this.lastBootHistoryFetchMs >= 5 * 60_000) {
-        void this.refreshBootHistory(false);
-      }
-
       const elapsedSeconds = Math.max(0, Math.round((now - this.lastScreenTimeTickMs) / 1000));
       this.lastScreenTimeTickMs = now;
 
       const idleSec = await this.queryOsIdleSeconds();
       this.osIdleSeconds = idleSec;
 
-      // Jika laptop tidak sedang sleep (elapsed <= 30s) dan user aktif di OS (idle < 180s)
-      if (elapsedSeconds > 0 && elapsedSeconds <= 30 && idleSec < OS_IDLE_THRESHOLD_SECONDS) {
-        this.osActiveSecondsToday += elapsedSeconds;
+      let changed = false;
+      for (const [userId, entry] of this.userScreenTime.entries()) {
+        const userTodayKey = getLocalDateKey(new Date(now), entry.timeZone);
+        if (entry.dateKey !== userTodayKey) {
+          entry.dateKey = userTodayKey;
+          entry.seconds = 0;
+          changed = true;
+        }
+
+        // Hanya akumulasi waktu layar untuk akun user yang aktif terhubung baru-baru ini & mengizinkan tracking
+        const isUserActiveSession =
+          entry.lastSeenMs > 0 && now - entry.lastSeenMs <= USER_ACTIVE_WINDOW_MS;
+        if (
+          isUserActiveSession &&
+          !privacyConsentStore.isOsTrackingExplicitlyDisabled(userId) &&
+          elapsedSeconds > 0 &&
+          elapsedSeconds <= 30 &&
+          idleSec < OS_IDLE_THRESHOLD_SECONDS
+        ) {
+          entry.seconds += elapsedSeconds;
+          changed = true;
+        }
+      }
+
+      if (changed) {
         this.persistScreenTime(false);
       }
     } finally {
@@ -446,28 +499,48 @@ public class IdleTime {
     }
   }
 
-  getScreenTimeState(clientSeedSeconds?: number): OsScreenTimeState {
-    const todayKey = getLocalTodayDateKey();
-    if (this.screenTimeDateKey !== todayKey) {
-      this.screenTimeDateKey = todayKey;
-      this.osActiveSecondsToday = 0;
+  setUserScreenTimeSeconds(
+    userId: string,
+    totalSeconds: number,
+    timeZone = env.APP_TIMEZONE
+  ): void {
+    const entry = this.getOrInitUserScreenEntry(userId, timeZone);
+    const clean = Math.max(0, Math.floor(totalSeconds));
+    if (clean > entry.seconds) {
+      entry.seconds = clean;
+      this.persistScreenTime(true);
     }
+  }
+
+  clearUserScreenTime(userId: string): void {
+    if (this.userScreenTime.delete(userId)) {
+      this.persistScreenTime(true);
+    }
+  }
+
+  getScreenTimeStateForUser(
+    userId: string,
+    clientSeedSeconds?: number,
+    timeZone = env.APP_TIMEZONE
+  ): OsScreenTimeState {
+    const entry = this.getOrInitUserScreenEntry(userId, timeZone);
+    entry.lastSeenMs = Date.now();
 
     if (
       typeof clientSeedSeconds === "number" &&
       Number.isFinite(clientSeedSeconds) &&
-      clientSeedSeconds > this.osActiveSecondsToday
+      clientSeedSeconds > entry.seconds
     ) {
-      this.osActiveSecondsToday = Math.floor(clientSeedSeconds);
+      entry.seconds = Math.floor(clientSeedSeconds);
       this.persistScreenTime(true);
     }
 
-    const osActiveMinutes = Math.floor(this.osActiveSecondsToday / 60);
-    const osActiveHours = Number((this.osActiveSecondsToday / 3600).toFixed(2));
+    const osActiveMinutes = Math.floor(entry.seconds / 60);
+    const osActiveHours = Number((entry.seconds / 3600).toFixed(2));
 
     return {
-      dateKey: this.screenTimeDateKey,
-      osActiveSeconds: this.osActiveSecondsToday,
+      dateKey: entry.dateKey,
+      osActiveSeconds: entry.seconds,
       osActiveMinutes,
       osActiveHours,
       osIdleSeconds: this.osIdleSeconds,
@@ -475,8 +548,28 @@ public class IdleTime {
       idleThresholdSeconds: OS_IDLE_THRESHOLD_SECONDS,
       trackingMode: "OS_LEVEL",
       platform: process.platform,
-      bootHistory: this.bootHistory,
-      overnightSleepEstimate: this.bootHistoryRange?.overnightSleepEstimate ?? null,
+    };
+  }
+
+  getScreenTimeState(clientSeedSeconds?: number): OsScreenTimeState {
+    const todayKey = getLocalTodayDateKey();
+    const safeSeconds =
+      typeof clientSeedSeconds === "number" && Number.isFinite(clientSeedSeconds)
+        ? Math.max(0, Math.floor(clientSeedSeconds))
+        : 0;
+    const osActiveMinutes = Math.floor(safeSeconds / 60);
+    const osActiveHours = Number((safeSeconds / 3600).toFixed(2));
+
+    return {
+      dateKey: todayKey,
+      osActiveSeconds: safeSeconds,
+      osActiveMinutes,
+      osActiveHours,
+      osIdleSeconds: this.osIdleSeconds,
+      isOsActive: this.osIdleSeconds < OS_IDLE_THRESHOLD_SECONDS,
+      idleThresholdSeconds: OS_IDLE_THRESHOLD_SECONDS,
+      trackingMode: "OS_LEVEL",
+      platform: process.platform,
     };
   }
 
