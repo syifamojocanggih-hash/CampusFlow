@@ -93,6 +93,12 @@ export function App() {
     autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
   }, [isLandingPage, user?.id]);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+  }, [activeTab]);
+
   const userName = user?.name || "Mahasiswa";
 
   const handleLogout = () => {

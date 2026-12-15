@@ -198,6 +198,9 @@ class OsScreenLockController {
     if (typeof window !== "undefined" && window.location.search.includes("os_lock=1")) {
       window.history.replaceState({}, "", window.location.pathname);
     }
+    if (typeof document !== "undefined") {
+      document.title = "CampusFlow — Active Wellbeing PWA";
+    }
 
     this.updateState({
       isLocked: false,
@@ -231,6 +234,9 @@ class OsScreenLockController {
       STORAGE_KEY,
       JSON.stringify({ isLocked: true, reason, lockedAt })
     );
+    if (typeof document !== "undefined") {
+      document.title = "[TERKUNCI] CampusFlow — Wajib Peregangan Aktif";
+    }
 
     this.updateState({
       isLocked: true,
