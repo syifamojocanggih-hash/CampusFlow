@@ -22,8 +22,15 @@ import { LandingPage } from "@/components/pages/LandingPage";
 import { MimiPetWidget } from "@/components/pet/MimiPetWidget";
 import { CoachGuidancePopup } from "@/components/coach/CoachGuidancePopup";
 import { VisionGuard } from "@/components/vision/VisionGuard";
+import { InitialConsentModal } from "@/components/privacy/InitialConsentModal";
+import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { autoSleepTracker } from "@/utils/autoSleepTracker";
+import {
+  hasAcceptedCurrentPolicy,
+  privacyConsentManager,
+  usePrivacyConsent,
+} from "@/utils/privacyConsent";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
 import { api } from "@/lib/api";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
@@ -32,6 +39,9 @@ import type { TabKey, UserProfileDTO } from "@/types";
 
 export function App() {
   const osLock = useOsScreenLock();
+  const privacyConsent = usePrivacyConsent();
+  const [isConsentEditorOpen, setIsConsentEditorOpen] = useState(false);
+  const [isPrivacyPolicyOpen, setIsPrivacyPolicyOpen] = useState(false);
   const [isLandingPage, setIsLandingPage] = useState(() => {
     if (osScreenLock.getState().isLocked || window.location.search.includes("os_lock=1")) {
       return false;
@@ -98,7 +108,8 @@ export function App() {
 
   useEffect(() => {
     autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
-  }, [isLandingPage, user?.id]);
+    privacyConsentManager.setActiveUser(isLandingPage ? null : user);
+  }, [isLandingPage, user]);
 
   useEffect(() => {
     try {
@@ -129,6 +140,7 @@ export function App() {
     localStorage.removeItem("campusflow_last_checkin_date");
     localStorage.removeItem("campusflow_pedometer_steps");
     autoSleepTracker.setActiveUser(null);
+    privacyConsentManager.setActiveUser(null);
     resetCoachChatSession();
     setVisionPresetStretch(undefined);
     setVisionAutoOpenBreak(false);
@@ -338,6 +350,7 @@ export function App() {
                     setCoachActivityGuidance(guidance ?? null);
                     if (
                       guidance &&
+                      privacyConsentManager.isPushNotificationsAllowed() &&
                       typeof Notification !== "undefined" &&
                       Notification.permission === "default"
                     ) {
@@ -356,7 +369,15 @@ export function App() {
               )}
               {activeTab === "history" && <HistoryView />}
               {activeTab === "settings" && (
-                <SettingsView onNavigateToProfile={() => setActiveTab("profile")} />
+                <SettingsView
+                  onNavigateToProfile={() => setActiveTab("profile")}
+                  onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
+                  onOpenInitialConsent={() => setIsConsentEditorOpen(true)}
+                  onDataDeleted={() => {
+                    privacyConsentManager.resetLocalConsent();
+                    setIsConsentEditorOpen(true);
+                  }}
+                />
               )}
               {activeTab === "profile" && (
                 <ProfileView
@@ -389,6 +410,25 @@ export function App() {
 
       {/* 5. Draggable Floating Streak Pet (Mimi) */}
       <MimiPetWidget userId={user?.id} />
+
+      {/* 6. Initial Onboarding Consent Modal */}
+      <InitialConsentModal
+        isOpen={!osLock.isLocked && (isConsentEditorOpen || !hasAcceptedCurrentPolicy(privacyConsent))}
+        initialConsent={privacyConsent}
+        allowDismiss={isConsentEditorOpen && hasAcceptedCurrentPolicy(privacyConsent)}
+        onDismiss={() => setIsConsentEditorOpen(false)}
+        onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
+        onComplete={(prefs) => {
+          void privacyConsentManager.savePreferences(prefs);
+          setIsConsentEditorOpen(false);
+        }}
+      />
+
+      {/* 7. Full Privacy Policy Modal */}
+      <PrivacyPolicyModal
+        isOpen={isPrivacyPolicyOpen}
+        onClose={() => setIsPrivacyPolicyOpen(false)}
+      />
     </div>
   );
 }

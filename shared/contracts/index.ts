@@ -84,6 +84,18 @@ export interface ApiErrorEnvelope {
   };
 }
 
+export const PRIVACY_POLICY_VERSION = "2026-12-15";
+
+export interface PrivacyConsentPreferences {
+  policyVersion: string;
+  coreAccepted: boolean;
+  osScreenTimeAndSleepEnabled: boolean;
+  motionSensorEnabled: boolean;
+  pushNotificationsEnabled: boolean;
+  mode: "custom" | "basic_only";
+  updatedAt: string;
+}
+
 export interface UserProfileDTO {
   id: string;
   name: string;
@@ -95,6 +107,7 @@ export interface UserProfileDTO {
   currentStreakDays: number;
   xpPoints: number;
   postureBaselineJson: PostureBaseline | null;
+  privacyConsent?: PrivacyConsentPreferences | null;
 }
 
 export interface SedentarySessionPayload {

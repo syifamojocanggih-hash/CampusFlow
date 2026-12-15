@@ -7,6 +7,7 @@ import { AppError, sendSuccess } from "../lib/response.ts";
 import { signAuthToken } from "../middleware/auth.ts";
 import { createRateLimiter } from "../middleware/rateLimit.ts";
 import { provisionIsolatedDemoUser } from "../services/demoSessionService.ts";
+import { privacyConsentStore } from "../services/privacyConsentStore.ts";
 
 export const authRouter = Router();
 
@@ -82,6 +83,7 @@ function sanitizeUser(user: {
     currentStreakDays: user.currentStreakDays,
     xpPoints: user.xpPoints,
     postureBaselineJson: user.postureBaselineJson,
+    privacyConsent: privacyConsentStore.get(user.id),
   };
 }
 

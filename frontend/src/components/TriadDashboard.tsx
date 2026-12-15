@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { getLocalDayOfWeek, getZonedDateParts } from "../../../shared/date/localDate.ts";
+import {
+  getLocalDateKey,
+  getLocalDayOfWeek,
+  getZonedDateParts,
+  shiftDateKey,
+} from "../../../shared/date/localDate.ts";
 import {
   Moon,
   BookOpen,
@@ -100,6 +105,20 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   const [isSleepModalOpen, setIsSleepModalOpen] = useState<boolean>(false);
   const [isScreenTimeModalOpen, setIsScreenTimeModalOpen] = useState<boolean>(false);
   const [isRefreshingOsHistory, setIsRefreshingOsHistory] = useState<boolean>(false);
+  const [selectedHistoryDateKey, setSelectedHistoryDateKey] = useState<string>(() =>
+    getLocalDateKey()
+  );
+
+  useEffect(() => {
+    if (!isScreenTimeModalOpen) return;
+    setSelectedHistoryDateKey(getLocalDateKey());
+    if (!osScreenTime.bootHistoryRange) {
+      setIsRefreshingOsHistory(true);
+      void screenTimeTracker.refreshBootHistoryRange(7, false).finally(() => {
+        setIsRefreshingOsHistory(false);
+      });
+    }
+  }, [isScreenTimeModalOpen]);
   const [customBedTime, setCustomBedTime] = useState<string>(
     isValidHHMM(autoSleep.bedTime) ? autoSleep.bedTime : "23:00"
   );
@@ -2074,8 +2093,68 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           7. OS SCREEN TIME & POWER EVENT LOG INSPECTOR MODAL
           ======================================================== */}
       {isScreenTimeModalOpen && (() => {
+        const todayDateKey = getLocalDateKey();
+        const yesterdayDateKey = shiftDateKey(todayDateKey, -1);
         const bootHistory = osScreenTime.bootHistory;
-        const sessions = bootHistory?.sessionsToday ?? [];
+        const historyRange = osScreenTime.bootHistoryRange;
+        const sleepEstimate = osScreenTime.overnightSleepEstimate ?? historyRange?.overnightSleepEstimate ?? null;
+
+        const dailySummariesDesc = historyRange?.dailySummaries?.length
+          ? [...historyRange.dailySummaries].sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+          : [
+              {
+                dateKey: todayDateKey,
+                totalActiveSeconds: bootHistory?.historyActiveSeconds ?? 0,
+                totalActiveMinutes: Math.floor((bootHistory?.historyActiveSeconds ?? 0) / 60),
+                sessions: bootHistory?.sessionsToday ?? [],
+              },
+            ];
+
+        const activeDaySummary =
+          dailySummariesDesc.find((d) => d.dateKey === selectedHistoryDateKey) ??
+          dailySummariesDesc[0];
+        const sessions = activeDaySummary?.sessions ?? [];
+        const selectedDayHours = activeDaySummary
+          ? Number((activeDaySummary.totalActiveSeconds / 3600).toFixed(2))
+          : 0;
+
+        const formatDayChipLabel = (dateKey: string): string => {
+          if (dateKey === todayDateKey) return "Hari Ini";
+          if (dateKey === yesterdayDateKey) return "Kemarin";
+          try {
+            return new Intl.DateTimeFormat("id-ID", {
+              weekday: "short",
+              day: "numeric",
+            }).format(new Date(`${dateKey}T12:00:00Z`));
+          } catch {
+            return dateKey.slice(5);
+          }
+        };
+
+        const formatDayLongLabel = (dateKey: string): string => {
+          if (dateKey === todayDateKey) return "Hari Ini";
+          if (dateKey === yesterdayDateKey) return "Kemarin";
+          try {
+            return new Intl.DateTimeFormat("id-ID", {
+              weekday: "long",
+              day: "numeric",
+              month: "short",
+            }).format(new Date(`${dateKey}T12:00:00Z`));
+          } catch {
+            return dateKey;
+          }
+        };
+
+        const formatCompactDuration = (seconds: number): string => {
+          const mins = Math.floor(Math.max(0, seconds) / 60);
+          if (mins >= 60) {
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            return m > 0 ? `${h}j ${m}m` : `${h}j`;
+          }
+          return `${mins}m`;
+        };
+
         const historyHours = bootHistory
           ? Number((bootHistory.historyActiveSeconds / 3600).toFixed(2))
           : 0;
@@ -2085,7 +2164,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-            <div className="bg-[#FDFBF8] rounded-[2rem] max-w-[500px] w-full p-6 sm:p-7 shadow-2xl border border-[#E8DDCF] space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="bg-[#FDFBF8] rounded-[2rem] max-w-[540px] w-full p-6 sm:p-7 shadow-2xl border border-[#E8DDCF] space-y-5 max-h-[92vh] overflow-y-auto">
               {/* Header */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3.5">
@@ -2159,14 +2238,38 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                     </strong>
                   </div>
                 </div>
+
+                {sleepEstimate && (
+                  <div className="rounded-2xl bg-white border border-[#E8DDCF] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-[#2F3A2E] min-w-0">
+                      <Moon className="w-4 h-4 text-[#636B60] shrink-0" />
+                      <span className="truncate">
+                        Tidur semalam (OS Log):{" "}
+                        <strong className="font-bold tabular-nums">
+                          {sleepEstimate.bedTime} &ndash; {sleepEstimate.wakeTime}
+                        </strong>{" "}
+                        ({sleepEstimate.estimatedSleepHours.toFixed(1).replace(".", ",")} jam)
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-[#CFD8C4]/70 text-[#2F3A2E] text-[10px] font-bold shrink-0">
+                      {sleepEstimate.confidence === "HIGH" ? "Akurasi Tinggi" : "Estimasi"}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {/* Session List from Windows Event Log */}
-              <div className="space-y-2.5">
+              {/* 7-Day Desktop Activity History Inspector */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[#2F3A2E]">
-                    Riwayat Nyala Laptop Hari Ini ({sessions.length} Sesi)
-                  </p>
+                  <div>
+                    <p className="text-sm font-bold text-[#2F3A2E]">
+                      Riwayat Aktivitas Desktop 7 Hari Terakhir
+                    </p>
+                    <p className="text-[11px] text-[#636B60]">
+                      {formatDayLongLabel(activeDaySummary.dateKey)} &bull;{" "}
+                      {selectedDayHours.toFixed(2).replace(".", ",")} jam ({sessions.length} Sesi)
+                    </p>
+                  </div>
                   <button
                     type="button"
                     disabled={isRefreshingOsHistory}
@@ -2178,11 +2281,41 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                         setIsRefreshingOsHistory(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] border border-[#E8DDCF] text-xs font-bold text-[#2F3A2E] transition-colors cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] border border-[#E8DDCF] text-xs font-bold text-[#2F3A2E] transition-colors cursor-pointer disabled:opacity-60 shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOsHistory ? "animate-spin" : ""}`} />
                     <span>Segarkan Log OS</span>
                   </button>
+                </div>
+
+                {/* Day Selector Strip */}
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {dailySummariesDesc.map((day) => {
+                    const isSelected = day.dateKey === activeDaySummary.dateKey;
+                    return (
+                      <button
+                        key={day.dateKey}
+                        type="button"
+                        onClick={() => setSelectedHistoryDateKey(day.dateKey)}
+                        className={`rounded-xl px-2 py-2 text-center border transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-[#2F3A2E] border-[#2F3A2E] text-white"
+                            : "bg-white border-[#E8DDCF] text-[#2F3A2E] hover:bg-[#FAF6F0]"
+                        }`}
+                      >
+                        <span className="block text-[10px] font-bold truncate">
+                          {formatDayChipLabel(day.dateKey)}
+                        </span>
+                        <span
+                          className={`block text-[11px] font-mono mt-0.5 tabular-nums ${
+                            isSelected ? "text-[#CFD8C4]" : "text-[#636B60]"
+                          }`}
+                        >
+                          {formatCompactDuration(day.totalActiveSeconds)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {sessions.length > 0 ? (
@@ -2206,9 +2339,11 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                   </div>
                 ) : (
                   <div className="rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] p-3.5 text-xs text-[#636B60] leading-relaxed">
-                    {bootHistory?.supported === false
-                      ? "Log event nyala OS otomatis tersedia di host Windows; saat ini memakai sensor idle real-time."
-                      : "Belum ada catatan transisi Boot / Wake / Logon hari ini dari Event Log Windows (atau laptop sudah menyala sejak kemarin sebelum 00:00)."}
+                    {osScreenTime.trackingDisabledByConsent
+                      ? "Pelacakan Screen Time & Log Daya OS saat ini dinonaktifkan sesuai preferensi privasi Anda. Aktifkan kembali di Pengaturan jika ingin memantau durasi layar otomatis."
+                      : bootHistory?.supported === false
+                      ? "Log event nyala OS otomatis tersedia di Windows / macOS; saat ini memakai sensor idle real-time."
+                      : `Belum ada catatan transisi Boot / Wake / Sleep pada ${formatDayLongLabel(activeDaySummary.dateKey).toLowerCase()} dari Event Log OS.`}
                   </div>
                 )}
               </div>

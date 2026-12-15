@@ -1,4 +1,10 @@
 import { execFile } from "node:child_process";
+import {
+  getLocalDateKey,
+  getLocalDayUtcRange,
+  shiftDateKey,
+  zonedWallTimeToUtcMs,
+} from "../../../shared/date/localDate.ts";
 
 export type OsEventKind = "ON" | "OFF";
 
@@ -17,6 +23,27 @@ export interface OsPowerSession {
   startSource: string;
 }
 
+export interface DailyOsActivitySummary {
+  dateKey: string;
+  totalActiveSeconds: number;
+  totalActiveMinutes: number;
+  sessions: OsPowerSession[];
+}
+
+export interface OvernightSleepEstimate {
+  dateKey: string;
+  bedTime: string;
+  wakeTime: string;
+  lastOffIso: string;
+  firstWakeIso: string;
+  lastOffMs: number;
+  firstWakeMs: number;
+  rawGapHours: number;
+  estimatedSleepHours: number;
+  confidence: "HIGH" | "MEDIUM";
+  source: "OS_POWER_LOG";
+}
+
 export interface OsBootHistorySummary {
   supported: boolean;
   sourceLabel: string;
@@ -25,9 +52,24 @@ export interface OsBootHistorySummary {
   lastBootIso: string | null;
 }
 
-function execCommandAsync(cmd: string, args: string[], timeoutMs = 4500): Promise<string> {
+export interface OsBootHistoryRangeSummary extends OsBootHistorySummary {
+  days: number;
+  timeZone: string;
+  dailySummaries: DailyOsActivitySummary[];
+  overnightSleepEstimate: OvernightSleepEstimate | null;
+}
+
+const MIN_PLAUSIBLE_SLEEP_HOURS = 2.0;
+const MAX_PLAUSIBLE_SLEEP_HOURS = 14.0;
+
+function execCommandAsync(
+  cmd: string,
+  args: string[],
+  timeoutMs = 5000,
+  maxBuffer = 4 * 1024 * 1024
+): Promise<string> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer, windowsHide: true }, (err, stdout) => {
       if (err) {
         resolve("");
         return;
@@ -83,9 +125,57 @@ export function mapWindowsEventToTransition(
 }
 
 /**
+ * Mem-parse keluaran `pmset -g log` macOS menjadi daftar transisi ON/OFF.
+ * Mengabaikan `DarkWake` dan `Maintenance Sleep` (Power Nap) agar bangun palsu di tengah malam
+ * tidak mengacaukan sesi layar ataupun estimasi tidur.
+ */
+export function parseMacOsPmsetLog(
+  rawOutput: string,
+  sinceMs?: number
+): RawOsPowerEvent[] {
+  if (!rawOutput.trim()) return [];
+
+  const events: RawOsPowerEvent[] = [];
+  const lineRegex =
+    /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+([+-]\d{4})\s+(Wake|Start|Sleep|Shutdown|DarkWake|Hibernate)\b(.*)$/i;
+
+  for (const rawLine of rawOutput.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const match = line.match(lineRegex);
+    if (!match) continue;
+
+    const [, datePart, timePart, offsetRaw, eventTypeRaw, detailsRaw] = match;
+    const eventType = eventTypeRaw.toLowerCase();
+    const details = (detailsRaw || "").toLowerCase();
+
+    if (eventType === "darkwake") continue;
+    if (eventType === "sleep" && details.includes("maintenance sleep")) continue;
+
+    const isoOffset = `${offsetRaw.slice(0, 3)}:${offsetRaw.slice(3)}`;
+    const timestampMs = Date.parse(`${datePart}T${timePart}${isoOffset}`);
+    if (!Number.isFinite(timestampMs)) continue;
+    if (typeof sinceMs === "number" && timestampMs < sinceMs) continue;
+
+    if (eventType === "start") {
+      events.push({ timestampMs, kind: "ON", source: "OS Boot" });
+    } else if (eventType === "wake") {
+      events.push({ timestampMs, kind: "ON", source: "Bangun dari Sleep" });
+    } else if (eventType === "sleep" || eventType === "hibernate") {
+      events.push({ timestampMs, kind: "OFF", source: "Masuk Mode Sleep" });
+    } else if (eventType === "shutdown") {
+      events.push({ timestampMs, kind: "OFF", source: "OS Shutdown" });
+    }
+  }
+
+  return events.sort((a, b) => a.timestampMs - b.timestampMs);
+}
+
+/**
  * Menghitung daftar sesi laptop menyala dan total detik aktif hari ini dari daftar event OS.
  * Hanya sesi yang dimulai hari ini (`>= dayStartMs`) yang dihitung agar laptop yang lupa dimatikan semalaman
- * tidak otomatis menggembungkan durasi tidur malam menjadi waktu layar.
+ * tidak otomatis menggelembungkan durasi tidur malam menjadi waktu layar.
  */
 export function computeScreenTimeFromOsEvents(
   rawEvents: readonly RawOsPowerEvent[],
@@ -156,18 +246,247 @@ export function computeScreenTimeFromOsEvents(
   };
 }
 
-/**
- * Mengambil riwayat boot/wake/sleep hari ini dari OS host (Windows System Event Log / macOS pmset).
- */
-export async function queryOsBootHistoryToday(
-  dayStartUtc: Date,
-  timeZone: string
-): Promise<OsBootHistorySummary> {
-  const nowMs = Date.now();
-  const dayStartMs = dayStartUtc.getTime();
+interface PairedPowerInterval {
+  startMs: number;
+  endMs: number;
+  hasExplicitOff: boolean;
+  startSource: string;
+}
 
+/**
+ * Mengelompokkan dan memecah sesi aktif ON->OFF lintas hari ke tanggal kalender lokal masing-masing.
+ * Aturan keamanan: sesi dari hari sebelumnya yang TIDAK memiliki event OFF (laptop lupa dimatikan semalaman)
+ * dibatasi maksimal hingga akhir hari dimulainya sesi tersebut sehingga tidak menggelembungkan screen time hari ini.
+ */
+export function computeDailyScreenTimeFromOsEvents(
+  rawEvents: readonly RawOsPowerEvent[],
+  options: {
+    nowMs: number;
+    days?: number;
+    timeZone?: string;
+  }
+): {
+  dateKeys: string[];
+  dailySummaries: DailyOsActivitySummary[];
+} {
+  const timeZone = options.timeZone || "Asia/Jakarta";
+  const days = Math.max(1, Math.min(30, Math.round(options.days ?? 7)));
+  const nowMs = options.nowMs;
+  const todayKey = getLocalDateKey(nowMs, timeZone);
+
+  const dateKeys: string[] = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    dateKeys.push(shiftDateKey(todayKey, -i));
+  }
+
+  const dayRanges = new Map<
+    string,
+    { startMs: number; endMs: number; totalActiveSeconds: number; sessions: OsPowerSession[] }
+  >();
+  for (const key of dateKeys) {
+    const { startUtc, endUtc } = getLocalDayUtcRange(key, timeZone);
+    dayRanges.set(key, {
+      startMs: startUtc.getTime(),
+      endMs: endUtc.getTime(),
+      totalActiveSeconds: 0,
+      sessions: [],
+    });
+  }
+
+  const validEvents = rawEvents
+    .filter((ev) => Number.isFinite(ev.timestampMs) && ev.timestampMs <= nowMs)
+    .sort((a, b) => a.timestampMs - b.timestampMs);
+
+  const intervals: PairedPowerInterval[] = [];
+  let activeStartMs: number | null = null;
+  let activeSource = "OS Boot";
+
+  for (const ev of validEvents) {
+    if (ev.kind === "ON") {
+      if (activeStartMs === null) {
+        activeStartMs = ev.timestampMs;
+        activeSource = ev.source;
+      } else {
+        // Jika OS Boot baru muncul pada hari yang berbeda saat sesi lama belum ditutup log OFF,
+        // tutup sesi lama secara implisit di akhir hari asalnya lalu mulai sesi baru.
+        const prevKey = getLocalDateKey(activeStartMs, timeZone);
+        const curKey = getLocalDateKey(ev.timestampMs, timeZone);
+        if (prevKey !== curKey && ev.source === "OS Boot") {
+          const prevDayEndMs = getLocalDayUtcRange(prevKey, timeZone).endUtc.getTime();
+          intervals.push({
+            startMs: activeStartMs,
+            endMs: Math.min(ev.timestampMs, prevDayEndMs),
+            hasExplicitOff: false,
+            startSource: activeSource,
+          });
+          activeStartMs = ev.timestampMs;
+          activeSource = ev.source;
+        }
+      }
+    } else if (ev.kind === "OFF" && activeStartMs !== null) {
+      intervals.push({
+        startMs: activeStartMs,
+        endMs: Math.max(activeStartMs, ev.timestampMs),
+        hasExplicitOff: true,
+        startSource: activeSource,
+      });
+      activeStartMs = null;
+    }
+  }
+
+  if (activeStartMs !== null && nowMs >= activeStartMs) {
+    const startKey = getLocalDateKey(activeStartMs, timeZone);
+    const startDayEndMs = getLocalDayUtcRange(startKey, timeZone).endUtc.getTime();
+    // Jika sesi mulai sebelum hari ini dan belum pernah dimatikan (tanpa event OFF),
+    // jangan biarkan durasi semalaman meluber ke hari berikutnya/hari ini.
+    const cappedEndMs =
+      startKey === todayKey ? nowMs : Math.min(nowMs, startDayEndMs);
+
+    intervals.push({
+      startMs: activeStartMs,
+      endMs: Math.max(activeStartMs, cappedEndMs),
+      hasExplicitOff: false,
+      startSource: activeSource,
+    });
+  }
+
+  for (const interval of intervals) {
+    const isOngoingToday =
+      !interval.hasExplicitOff &&
+      getLocalDateKey(interval.startMs, timeZone) === todayKey &&
+      interval.endMs >= nowMs - 1000;
+
+    for (const dateKey of dateKeys) {
+      const bucket = dayRanges.get(dateKey)!;
+      const segStartMs = Math.max(interval.startMs, bucket.startMs);
+      const segEndMs = Math.min(interval.endMs, bucket.endMs);
+      if (segEndMs < segStartMs) continue;
+      if (segEndMs === segStartMs && !isOngoingToday) continue;
+
+      const durationSec = Math.floor((segEndMs - segStartMs) / 1000);
+      const isSegmentOpenNow = isOngoingToday && dateKey === todayKey;
+
+      bucket.totalActiveSeconds += Math.max(0, durationSec);
+      bucket.sessions.push({
+        startIso: new Date(segStartMs).toISOString(),
+        endIso: isSegmentOpenNow ? null : new Date(segEndMs).toISOString(),
+        startLabel: formatClockHHMM(segStartMs, timeZone),
+        endLabel: isSegmentOpenNow
+          ? "Aktif"
+          : segEndMs === bucket.endMs && interval.endMs > bucket.endMs
+          ? "24:00"
+          : formatClockHHMM(segEndMs, timeZone),
+        durationMinutes: isSegmentOpenNow
+          ? Math.max(0, Math.round((segEndMs - segStartMs) / 60_000))
+          : Math.max(1, Math.round((segEndMs - segStartMs) / 60_000)),
+        startSource: interval.startSource,
+      });
+    }
+  }
+
+  const dailySummaries: DailyOsActivitySummary[] = dateKeys.map((dateKey) => {
+    const bucket = dayRanges.get(dateKey)!;
+    return {
+      dateKey,
+      totalActiveSeconds: bucket.totalActiveSeconds,
+      totalActiveMinutes: Math.floor(bucket.totalActiveSeconds / 60),
+      sessions: bucket.sessions,
+    };
+  });
+
+  return {
+    dateKeys,
+    dailySummaries,
+  };
+}
+
+/**
+ * Mengestimasi durasi "Tidur Semalam" dari jeda event OFF terakhir di jendela malam/dini hari
+ * (19:00 kemarin s/d 05:00 hari ini) menuju event ON pertama pagi/siang hari ini.
+ * Mengembalikan `null` jika tidak ada event OFF malam atau durasi jeda di luar batas wajar (2–14 jam).
+ */
+export function estimateOvernightSleepFromOsEvents(
+  rawEvents: readonly RawOsPowerEvent[],
+  options: {
+    nowMs: number;
+    timeZone?: string;
+    todayKey?: string;
+  }
+): OvernightSleepEstimate | null {
+  const timeZone = options.timeZone || "Asia/Jakarta";
+  const nowMs = options.nowMs;
+  const todayKey = options.todayKey || getLocalDateKey(nowMs, timeZone);
+  const yesterdayKey = shiftDateKey(todayKey, -1);
+
+  const nightWindowStartMs = zonedWallTimeToUtcMs(yesterdayKey, 19, 0, 0, timeZone);
+  const nightWindowEndMs = Math.min(nowMs, zonedWallTimeToUtcMs(todayKey, 5, 0, 0, timeZone));
+
+  const sorted = rawEvents
+    .filter((ev) => Number.isFinite(ev.timestampMs) && ev.timestampMs <= nowMs)
+    .sort((a, b) => a.timestampMs - b.timestampMs);
+
+  const eveningOffEvents = sorted.filter(
+    (ev) =>
+      ev.kind === "OFF" &&
+      ev.timestampMs >= nightWindowStartMs &&
+      ev.timestampMs <= nightWindowEndMs
+  );
+
+  if (eveningOffEvents.length === 0) {
+    return null;
+  }
+
+  const lastOff = eveningOffEvents[eveningOffEvents.length - 1];
+
+  // Cari event ON pertama setelah `lastOff` yang jatuh di hari ini (`todayKey`)
+  const firstWake = sorted.find(
+    (ev) =>
+      ev.kind === "ON" &&
+      ev.timestampMs > lastOff.timestampMs &&
+      getLocalDateKey(ev.timestampMs, timeZone) === todayKey
+  );
+
+  if (!firstWake) {
+    return null;
+  }
+
+  const rawGapHours = (firstWake.timestampMs - lastOff.timestampMs) / 3_600_000;
+  if (rawGapHours < MIN_PLAUSIBLE_SLEEP_HOURS || rawGapHours > MAX_PLAUSIBLE_SLEEP_HOURS) {
+    return null;
+  }
+
+  const isHardwareOff =
+    lastOff.source === "Masuk Mode Sleep" || lastOff.source === "OS Shutdown";
+  const isHardwareOn =
+    firstWake.source === "Bangun dari Sleep" || firstWake.source === "OS Boot";
+  const confidence: "HIGH" | "MEDIUM" =
+    isHardwareOff && isHardwareOn ? "HIGH" : "MEDIUM";
+
+  return {
+    dateKey: todayKey,
+    bedTime: formatClockHHMM(lastOff.timestampMs, timeZone),
+    wakeTime: formatClockHHMM(firstWake.timestampMs, timeZone),
+    lastOffIso: new Date(lastOff.timestampMs).toISOString(),
+    firstWakeIso: new Date(firstWake.timestampMs).toISOString(),
+    lastOffMs: lastOff.timestampMs,
+    firstWakeMs: firstWake.timestampMs,
+    rawGapHours: Number(rawGapHours.toFixed(2)),
+    estimatedSleepHours: Number(rawGapHours.toFixed(1)),
+    confidence,
+    source: "OS_POWER_LOG",
+  };
+}
+
+async function fetchRawOsPowerEventsSince(
+  sinceUtc: Date
+): Promise<{
+  supported: boolean;
+  sourceLabel: string;
+  events: RawOsPowerEvent[];
+  lastBootIso: string | null;
+}> {
   if (process.platform === "win32") {
-    const startIso = dayStartUtc.toISOString();
+    const startIso = sinceUtc.toISOString();
     const ps = `
 $ErrorActionPreference = 'SilentlyContinue'
 $start = [DateTime]::Parse('${startIso}').ToLocalTime()
@@ -193,15 +512,15 @@ $lastBootMs = if ($lastBoot) { ([DateTimeOffset]$lastBoot).ToUnixTimeMillisecond
     const out = await execCommandAsync(
       "powershell",
       ["-NoProfile", "-NonInteractive", "-Command", ps],
-      5000
+      7500,
+      8 * 1024 * 1024
     );
 
     if (!out) {
       return {
         supported: true,
         sourceLabel: "Windows System Event Log",
-        historyActiveSeconds: 0,
-        sessionsToday: [],
+        events: [],
         lastBootIso: null,
       };
     }
@@ -233,17 +552,10 @@ $lastBootMs = if ($lastBoot) { ([DateTimeOffset]$lastBoot).ToUnixTimeMillisecond
         }
       }
 
-      const { historyActiveSeconds, sessionsToday } = computeScreenTimeFromOsEvents(
-        mapped,
-        nowMs,
-        dayStartMs,
-        timeZone
-      );
       return {
         supported: true,
         sourceLabel: "Windows System Event Log",
-        historyActiveSeconds,
-        sessionsToday,
+        events: mapped,
         lastBootIso:
           typeof parsed.lastBootMs === "number" && Number.isFinite(parsed.lastBootMs)
             ? new Date(parsed.lastBootMs).toISOString()
@@ -253,18 +565,133 @@ $lastBootMs = if ($lastBoot) { ([DateTimeOffset]$lastBoot).ToUnixTimeMillisecond
       return {
         supported: true,
         sourceLabel: "Windows System Event Log",
-        historyActiveSeconds: 0,
-        sessionsToday: [],
+        events: [],
         lastBootIso: null,
       };
     }
   }
 
+  if (process.platform === "darwin") {
+    const out = await execCommandAsync("pmset", ["-g", "log"], 6500, 16 * 1024 * 1024);
+    const events = parseMacOsPmsetLog(out, sinceUtc.getTime());
+    const lastBootEvent = [...events].reverse().find((ev) => ev.kind === "ON");
+    return {
+      supported: true,
+      sourceLabel: "macOS Power Management Log",
+      events,
+      lastBootIso: lastBootEvent ? new Date(lastBootEvent.timestampMs).toISOString() : null,
+    };
+  }
+
   return {
     supported: false,
     sourceLabel: "Real-Time OS Idle Sensor",
-    historyActiveSeconds: 0,
-    sessionsToday: [],
+    events: [],
     lastBootIso: null,
+  };
+}
+
+/**
+ * Mengambil riwayat boot/wake/sleep hari ini dari OS host (Windows System Event Log / macOS pmset).
+ */
+export async function queryOsBootHistoryToday(
+  dayStartUtc: Date,
+  timeZone: string
+): Promise<OsBootHistorySummary> {
+  const nowMs = Date.now();
+  const dayStartMs = dayStartUtc.getTime();
+  const raw = await fetchRawOsPowerEventsSince(dayStartUtc);
+
+  if (!raw.supported) {
+    return {
+      supported: false,
+      sourceLabel: raw.sourceLabel,
+      historyActiveSeconds: 0,
+      sessionsToday: [],
+      lastBootIso: null,
+    };
+  }
+
+  const { historyActiveSeconds, sessionsToday } = computeScreenTimeFromOsEvents(
+    raw.events,
+    nowMs,
+    dayStartMs,
+    timeZone
+  );
+
+  return {
+    supported: true,
+    sourceLabel: raw.sourceLabel,
+    historyActiveSeconds,
+    sessionsToday,
+    lastBootIso: raw.lastBootIso,
+  };
+}
+
+/**
+ * Mengambil riwayat aktivitas desktop (ON->OFF) untuk N hari terakhir (default 7 hari)
+ * beserta estimasi otomatis durasi "Tidur Semalam" dari gap OFF malam -> ON pagi.
+ */
+export async function queryOsBootHistoryRange(
+  days = 7,
+  timeZone = "Asia/Jakarta"
+): Promise<OsBootHistoryRangeSummary> {
+  const safeDays = Math.max(1, Math.min(30, Math.round(days)));
+  const nowMs = Date.now();
+  const todayKey = getLocalDateKey(nowMs, timeZone);
+  const startDateKey = shiftDateKey(todayKey, -(safeDays - 1));
+  const { startUtc } = getLocalDayUtcRange(startDateKey, timeZone);
+
+  const raw = await fetchRawOsPowerEventsSince(startUtc);
+
+  if (!raw.supported) {
+    const emptySummaries: DailyOsActivitySummary[] = [];
+    for (let i = safeDays - 1; i >= 0; i -= 1) {
+      emptySummaries.push({
+        dateKey: shiftDateKey(todayKey, -i),
+        totalActiveSeconds: 0,
+        totalActiveMinutes: 0,
+        sessions: [],
+      });
+    }
+    return {
+      supported: false,
+      sourceLabel: raw.sourceLabel,
+      days: safeDays,
+      timeZone,
+      historyActiveSeconds: 0,
+      sessionsToday: [],
+      lastBootIso: null,
+      dailySummaries: emptySummaries,
+      overnightSleepEstimate: null,
+    };
+  }
+
+  const { dailySummaries } = computeDailyScreenTimeFromOsEvents(raw.events, {
+    nowMs,
+    days: safeDays,
+    timeZone,
+  });
+
+  const todaySummary =
+    dailySummaries.find((d) => d.dateKey === todayKey) ??
+    dailySummaries[dailySummaries.length - 1];
+
+  const overnightSleepEstimate = estimateOvernightSleepFromOsEvents(raw.events, {
+    nowMs,
+    timeZone,
+    todayKey,
+  });
+
+  return {
+    supported: true,
+    sourceLabel: raw.sourceLabel,
+    days: safeDays,
+    timeZone,
+    historyActiveSeconds: todaySummary?.totalActiveSeconds ?? 0,
+    sessionsToday: todaySummary?.sessions ?? [],
+    lastBootIso: raw.lastBootIso,
+    dailySummaries,
+    overnightSleepEstimate,
   };
 }

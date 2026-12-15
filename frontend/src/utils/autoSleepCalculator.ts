@@ -210,3 +210,49 @@ export function computeAutoSleepFromWindow(params: {
   };
 }
 
+export interface OsPowerSleepEstimateInput {
+  dateKey?: string;
+  bedTime?: string;
+  wakeTime?: string;
+  lastOffMs: number;
+  firstWakeMs: number;
+  rawGapHours?: number;
+  estimatedSleepHours?: number;
+  confidence?: "HIGH" | "MEDIUM" | "LOW";
+  source?: string;
+}
+
+/**
+ * Mengonversi estimasi tidur semalam dari OS Event Log (`OFF -> ON`)
+ * menjadi `AutoSleepRecordDTO` jika memenuhi rentang wajar 2–14 jam.
+ */
+export function convertOsSleepEstimateToRecord(
+  estimate: OsPowerSleepEstimateInput | null | undefined,
+  sleepLatencyMins = 5
+): AutoSleepRecordDTO | null {
+  if (!estimate) return null;
+  if (
+    !Number.isFinite(estimate.lastOffMs) ||
+    !Number.isFinite(estimate.firstWakeMs) ||
+    estimate.firstWakeMs <= estimate.lastOffMs
+  ) {
+    return null;
+  }
+
+  const gapHours = (estimate.firstWakeMs - estimate.lastOffMs) / 3_600_000;
+  if (gapHours < 2.0 || gapHours > 14.0) {
+    return null;
+  }
+
+  return computeAutoSleepFromWindow({
+    logDate: estimate.dateKey || getLocalTodayDateString(),
+    lastActiveTimestamp: estimate.lastOffMs,
+    firstWakeTimestamp: estimate.firstWakeMs,
+    bedTime: estimate.bedTime,
+    wakeTime: estimate.wakeTime,
+    sleepLatencyMins,
+    source: "OS_POWER_MONITOR",
+    isConfirmed: false,
+  });
+}
+

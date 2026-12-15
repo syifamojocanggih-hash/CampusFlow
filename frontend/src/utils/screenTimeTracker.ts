@@ -9,6 +9,13 @@
  */
 
 import { useEffect, useState } from "react";
+import {
+  api,
+  type DailyOsActivitySummaryDTO,
+  type OsBootHistoryRangeDTO,
+  type OvernightSleepEstimateDTO,
+} from "@/lib/api";
+import { privacyConsentManager } from "@/utils/privacyConsent";
 import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 
 const SCREEN_TIME_KEY_PREFIX = "cf_screentime_";
@@ -39,6 +46,10 @@ export interface OsPowerSession {
   startSource: string;
 }
 
+export type DailyOsActivitySummary = DailyOsActivitySummaryDTO;
+export type OvernightSleepEstimate = OvernightSleepEstimateDTO;
+export type OsBootHistoryRangeSummary = OsBootHistoryRangeDTO;
+
 export interface OsBootHistorySummary {
   supported: boolean;
   sourceLabel: string;
@@ -55,7 +66,10 @@ export interface OsScreenTimeTelemetry {
   osIdleSeconds: number;
   isOsActive: boolean;
   trackingMode: "OS_LEVEL" | "CROSS_APP_CONTINUOUS";
+  trackingDisabledByConsent?: boolean;
   bootHistory?: OsBootHistorySummary;
+  bootHistoryRange?: OsBootHistoryRangeSummary;
+  overnightSleepEstimate?: OvernightSleepEstimate | null;
 }
 
 class ScreenTimeTracker {
@@ -66,6 +80,10 @@ class ScreenTimeTracker {
   private isOsActive = true;
   private trackingMode: "OS_LEVEL" | "CROSS_APP_CONTINUOUS" = "OS_LEVEL";
   private bootHistory: OsBootHistorySummary | undefined = undefined;
+  private bootHistoryRange: OsBootHistoryRangeSummary | undefined = undefined;
+  private overnightSleepEstimate: OvernightSleepEstimate | null = null;
+  private trackingDisabledByConsent = false;
+  private unsubscribeConsent: (() => void) | null = null;
   private listeners = new Set<(telemetry: OsScreenTimeTelemetry) => void>();
 
   constructor() {
@@ -92,6 +110,23 @@ class ScreenTimeTracker {
     this.osSyncIntervalId = window.setInterval(() => {
       void this.syncWithOsDaemon(false);
     }, 3000);
+
+    if (!this.unsubscribeConsent) {
+      this.unsubscribeConsent = privacyConsentManager.subscribe(() => {
+        if (privacyConsentManager.isOsScreenTimeAllowed()) {
+          this.trackingDisabledByConsent = false;
+          void this.syncWithOsDaemon(false);
+          void this.refreshBootHistoryRange(7, false);
+        } else {
+          this.trackingDisabledByConsent = true;
+          this.isOsActive = false;
+          this.bootHistory = undefined;
+          this.bootHistoryRange = undefined;
+          this.overnightSleepEstimate = null;
+          this.notify();
+        }
+      });
+    }
   }
 
   stop() {
@@ -107,6 +142,10 @@ class ScreenTimeTracker {
       clearInterval(this.osSyncIntervalId);
       this.osSyncIntervalId = null;
     }
+    if (this.unsubscribeConsent) {
+      this.unsubscribeConsent();
+      this.unsubscribeConsent = null;
+    }
   }
 
   private handleVisibilityOrFocus() {
@@ -117,6 +156,13 @@ class ScreenTimeTracker {
 
   private tickLocal() {
     const now = Date.now();
+    if (!privacyConsentManager.isOsScreenTimeAllowed()) {
+      this.trackingDisabledByConsent = true;
+      this.lastTickTime = now;
+      this.notify();
+      return;
+    }
+    this.trackingDisabledByConsent = false;
     if (this.lastTickTime !== null) {
       const elapsedSeconds = Math.max(0, Math.floor((now - this.lastTickTime) / 1000));
       this.lastTickTime = now;
@@ -132,10 +178,60 @@ class ScreenTimeTracker {
   }
 
   async refreshBootHistory(): Promise<void> {
+    if (!privacyConsentManager.isOsScreenTimeAllowed()) {
+      this.trackingDisabledByConsent = true;
+      this.notify();
+      return;
+    }
     await this.syncWithOsDaemon(true);
+    await this.refreshBootHistoryRange(7, true);
   }
 
-  private async syncWithOsDaemon(forceRefreshHistory = false) {
+  async refreshBootHistoryRange(
+    days = 7,
+    forceRefresh = false
+  ): Promise<OsBootHistoryRangeSummary | null> {
+    if (!privacyConsentManager.isOsScreenTimeAllowed()) {
+      this.trackingDisabledByConsent = true;
+      this.bootHistory = undefined;
+      this.bootHistoryRange = undefined;
+      this.overnightSleepEstimate = null;
+      this.notify();
+      return null;
+    }
+    this.trackingDisabledByConsent = false;
+    try {
+      const json = await api.getOsLockHistory(days, forceRefresh);
+      if (json.data) {
+        this.bootHistoryRange = json.data;
+        this.overnightSleepEstimate = json.data.overnightSleepEstimate ?? null;
+        this.bootHistory = {
+          supported: json.data.supported,
+          sourceLabel: json.data.sourceLabel,
+          historyActiveSeconds: json.data.historyActiveSeconds,
+          sessionsToday: json.data.sessionsToday,
+          lastBootIso: json.data.lastBootIso,
+        };
+        this.notify();
+        return json.data;
+      }
+    } catch {
+      // Offline / backend tidak aktif
+    }
+    return this.bootHistoryRange ?? null;
+  }
+
+  async syncWithOsDaemon(forceRefreshHistory = false) {
+    if (!privacyConsentManager.isOsScreenTimeAllowed()) {
+      this.trackingDisabledByConsent = true;
+      this.isOsActive = false;
+      this.bootHistory = undefined;
+      this.bootHistoryRange = undefined;
+      this.overnightSleepEstimate = null;
+      this.notify();
+      return;
+    }
+    this.trackingDisabledByConsent = false;
     const currentLocalSeconds = this.getTodayScreenTimeSeconds();
 
     try {
@@ -159,6 +255,7 @@ class ScreenTimeTracker {
             osIdleSeconds?: number;
             isOsActive?: boolean;
             bootHistory?: OsBootHistorySummary;
+            overnightSleepEstimate?: OvernightSleepEstimate | null;
           };
         };
         if (json.data && typeof json.data.osActiveSeconds === "number") {
@@ -167,6 +264,9 @@ class ScreenTimeTracker {
           this.isOsActive = Boolean(json.data.isOsActive ?? true);
           if (json.data.bootHistory) {
             this.bootHistory = json.data.bootHistory;
+          }
+          if (json.data.overnightSleepEstimate !== undefined) {
+            this.overnightSleepEstimate = json.data.overnightSleepEstimate;
           }
 
           const authoritativeSeconds = Math.max(
@@ -220,7 +320,11 @@ class ScreenTimeTracker {
       osIdleSeconds: this.osIdleSeconds,
       isOsActive: this.isOsActive,
       trackingMode: this.trackingMode,
+      trackingDisabledByConsent:
+        this.trackingDisabledByConsent || !privacyConsentManager.isOsScreenTimeAllowed(),
       bootHistory: this.bootHistory,
+      bootHistoryRange: this.bootHistoryRange,
+      overnightSleepEstimate: this.overnightSleepEstimate,
     };
   }
 

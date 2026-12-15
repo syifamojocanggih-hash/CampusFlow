@@ -42,6 +42,49 @@ import {
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:4100/api/v1";
 
+export interface OsPowerSessionDTO {
+  startIso: string;
+  endIso: string | null;
+  startLabel: string;
+  endLabel: string;
+  durationMinutes: number;
+  startSource: string;
+}
+
+export interface DailyOsActivitySummaryDTO {
+  dateKey: string;
+  totalActiveSeconds: number;
+  totalActiveMinutes: number;
+  sessions: OsPowerSessionDTO[];
+}
+
+export interface OvernightSleepEstimateDTO {
+  dateKey: string;
+  bedTime: string;
+  wakeTime: string;
+  lastOffIso: string;
+  firstWakeIso: string;
+  lastOffMs: number;
+  firstWakeMs: number;
+  rawGapHours: number;
+  estimatedSleepHours: number;
+  confidence: "HIGH" | "MEDIUM";
+  source: "OS_POWER_LOG";
+}
+
+export interface OsBootHistoryRangeDTO {
+  supported: boolean;
+  sourceLabel: string;
+  days: number;
+  timeZone: string;
+  historyActiveSeconds: number;
+  sessionsToday: OsPowerSessionDTO[];
+  lastBootIso: string | null;
+  dailySummaries: DailyOsActivitySummaryDTO[];
+  overnightSleepEstimate: OvernightSleepEstimateDTO | null;
+  syncedToDb?: boolean;
+}
+
 class ApiClient {
   private token: string | null = null;
 
@@ -936,6 +979,51 @@ class ApiClient {
     localStorage.removeItem("cf_posture_baseline");
     if (USE_MOCK) return;
     await this.request("/users/me/data", { method: "DELETE" });
+  }
+
+  async getOsLockHistory(
+    days = 7,
+    refresh = false
+  ): Promise<{ data: OsBootHistoryRangeDTO; meta?: unknown }> {
+    const safeDays = Math.max(1, Math.min(30, Math.round(days)));
+    const todayKey = getLocalDateKey();
+    if (USE_MOCK) {
+      return {
+        data: {
+          supported: false,
+          sourceLabel: "Mock OS Power Log",
+          days: safeDays,
+          timeZone: "Asia/Jakarta",
+          historyActiveSeconds: 0,
+          sessionsToday: [],
+          lastBootIso: null,
+          dailySummaries: [
+            {
+              dateKey: todayKey,
+              totalActiveSeconds: 0,
+              totalActiveMinutes: 0,
+              sessions: [],
+            },
+          ],
+          overnightSleepEstimate: null,
+        },
+        meta: { timestamp: new Date().toISOString(), version: "4.0" },
+      };
+    }
+
+    const headers: Record<string, string> = {};
+    const token = this.getToken();
+    if (token && !token.startsWith("mock-jwt-")) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    const refreshParam = refresh ? "&refresh=1" : "";
+    const res = await fetch(`${BASE_URL}/os-lock/history?days=${safeDays}${refreshParam}`, {
+      headers,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return (await res.json()) as { data: OsBootHistoryRangeDTO; meta?: unknown };
   }
 }
 

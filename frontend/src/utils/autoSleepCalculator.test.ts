@@ -4,6 +4,7 @@ import {
   calculateSleepRecoveryPoints,
   classifySleepClinicalStatus,
   computeAutoSleepFromWindow,
+  convertOsSleepEstimateToRecord,
   inferSleepQualityScore,
   parseHHMMToTimestamps,
 } from "./autoSleepCalculator.ts";
@@ -70,5 +71,49 @@ test("inferSleepQualityScore and classifySleepClinicalStatus handle all clinical
   assert.equal(classifySleepClinicalStatus(6.2), "DEFICIT_WARNING");
   assert.equal(classifySleepClinicalStatus(7.8), "OPTIMAL");
   assert.equal(classifySleepClinicalStatus(10.2), "OVERSLEEP");
+});
+
+test("convertOsSleepEstimateToRecord converts valid OS power log overnight sleep estimate", () => {
+  const { lastActiveTimestamp, firstWakeTimestamp } = parseHHMMToTimestamps(
+    "23:10",
+    "06:40",
+    "2026-04-10"
+  );
+
+  const record = convertOsSleepEstimateToRecord({
+    dateKey: "2026-04-10",
+    bedTime: "23:10",
+    wakeTime: "06:40",
+    lastOffMs: lastActiveTimestamp,
+    firstWakeMs: firstWakeTimestamp,
+    confidence: "HIGH",
+    source: "OS_POWER_LOG",
+  });
+
+  assert.ok(record);
+  assert.equal(record.logDate, "2026-04-10");
+  assert.equal(record.source, "OS_POWER_MONITOR");
+  assert.equal(record.confidence, "HIGH");
+  assert.equal(record.sleepHours, 7.4); // 7.5h raw - 5m latency = 7.4h net
+  assert.equal(record.clinicalStatus, "OPTIMAL");
+  assert.equal(record.isConfirmed, false);
+});
+
+test("convertOsSleepEstimateToRecord rejects missing or out-of-range OS gaps", () => {
+  assert.equal(convertOsSleepEstimateToRecord(null), null);
+
+  const { lastActiveTimestamp, firstWakeTimestamp } = parseHHMMToTimestamps(
+    "04:30",
+    "05:45",
+    "2026-04-10"
+  );
+  assert.equal(
+    convertOsSleepEstimateToRecord({
+      dateKey: "2026-04-10",
+      lastOffMs: lastActiveTimestamp,
+      firstWakeMs: firstWakeTimestamp,
+    }),
+    null
+  );
 });
 

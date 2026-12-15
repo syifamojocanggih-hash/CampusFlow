@@ -8,6 +8,10 @@ import {
   X,
 } from "lucide-react";
 import type { CoachGuidancePayload } from "@/components/pages/CoachView";
+import {
+  ACTIVITY_PROFILES,
+  inferActivityModeFromStepText,
+} from "@/utils/activityConversion";
 import { api } from "@/lib/api";
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 
@@ -194,6 +198,11 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
   const activeIdx =
     totalSteps > 0 ? (firstPendingIdx === -1 ? totalSteps - 1 : firstPendingIdx) : 0;
   const currentStepText = guidance?.steps[activeIdx] || "";
+  const detectedStepMode = useMemo(
+    () => inferActivityModeFromStepText(currentStepText),
+    [currentStepText]
+  );
+  const detectedStepProfile = ACTIVITY_PROFILES[detectedStepMode];
   const targetStepCount = useMemo(
     () => inferStepTargetSteps(currentStepText),
     [currentStepText]
@@ -430,9 +439,16 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
               <span className="w-6 h-6 rounded-full bg-[#243B2E] text-white text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5">
                 {activeIdx + 1}
               </span>
-              <p className="text-xs text-[#2F3A2E] leading-relaxed font-medium">
-                {renderStepWithBold(currentStepText)}
-              </p>
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <p className="text-xs text-[#2F3A2E] leading-relaxed font-medium">
+                  {renderStepWithBold(currentStepText)}
+                </p>
+                {detectedStepMode !== "WALKING" && (
+                  <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFF4EA] text-[#2B6638] border border-[#D4E2C8]">
+                    Mode {detectedStepProfile.label} · {detectedStepProfile.mets} MET (1 {detectedStepProfile.unitLabel} = {detectedStepProfile.walkingEquivalentFactor}x langkah)
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Button-shaped Sensor Validation Bar (empty by default, fills automatically when HP movement is validated) */}

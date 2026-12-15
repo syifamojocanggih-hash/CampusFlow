@@ -7,6 +7,7 @@ import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { resolveTimeZone } from "../../../shared/date/localDate.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
+import { privacyConsentStore } from "../services/privacyConsentStore.ts";
 
 export const usersRouter = Router();
 export const visionRouter = Router();
@@ -24,6 +25,16 @@ const userSelectFields = {
   xpPoints: true,
   postureBaselineJson: true,
 } as const;
+
+const privacyConsentSchema = z.object({
+  policyVersion: z.string().min(1).max(32),
+  coreAccepted: z.boolean(),
+  osScreenTimeAndSleepEnabled: z.boolean(),
+  motionSensorEnabled: z.boolean(),
+  pushNotificationsEnabled: z.boolean(),
+  mode: z.enum(["custom", "basic_only"]).default("custom"),
+  updatedAt: z.string().optional(),
+});
 
 const settingsSchema = z.object({
   name: z.string().min(2).max(100).optional(),
@@ -47,6 +58,7 @@ const settingsSchema = z.object({
     )
     .transform((tz) => resolveTimeZone(tz))
     .optional(),
+  privacyConsent: privacyConsentSchema.optional(),
 });
 
 const baselineSchema = z.object({
@@ -64,21 +76,45 @@ usersRouter.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   });
 
   if (!user) throw new AppError(404, "NOT_FOUND", "Pengguna tidak ditemukan.");
-  sendSuccess(res, user);
+  sendSuccess(res, {
+    ...user,
+    privacyConsent: privacyConsentStore.get(req.user!.sub),
+  });
 });
 
 async function handleUpdateProfile(req: AuthenticatedRequest, res: Response) {
   if (req.user?.isDemo && req.user.email === "demo@campusflow.id" && typeof prisma.user?.create === "function") {
     throw new AppError(403, "UNAUTHORIZED", "Template seed demo tidak dapat diubah secara langsung.");
   }
-  const body = settingsSchema.parse(req.body);
-  const updated = await prisma.user.update({
-    where: { id: req.user!.sub },
-    data: body,
-    select: userSelectFields,
-  });
+  const parsed = settingsSchema.parse(req.body);
+  const { privacyConsent, ...prismaFields } = parsed;
+
+  let savedConsent = privacyConsentStore.get(req.user!.sub);
+  if (privacyConsent) {
+    savedConsent = privacyConsentStore.set(req.user!.sub, {
+      ...privacyConsent,
+      updatedAt: privacyConsent.updatedAt || new Date().toISOString(),
+    });
+  }
+
+  const user =
+    Object.keys(prismaFields).length > 0
+      ? await prisma.user.update({
+          where: { id: req.user!.sub },
+          data: prismaFields,
+          select: userSelectFields,
+        })
+      : await prisma.user.findUnique({
+          where: { id: req.user!.sub },
+          select: userSelectFields,
+        });
+
+  if (!user) throw new AppError(404, "NOT_FOUND", "Pengguna tidak ditemukan.");
   invalidateUserReadCache(req.user!.sub);
-  sendSuccess(res, updated);
+  sendSuccess(res, {
+    ...user,
+    privacyConsent: savedConsent,
+  });
 }
 
 const changePasswordSchema = z.object({
@@ -140,6 +176,7 @@ usersRouter.delete("/me/data", requireAuth, async (req: AuthenticatedRequest, re
     }),
   ]);
 
+  privacyConsentStore.clear(userId);
   invalidateUserReadCache(userId);
   sendSuccess(res, { cleared: true });
 });

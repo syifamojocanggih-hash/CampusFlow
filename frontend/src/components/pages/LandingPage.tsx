@@ -18,6 +18,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 import type { UserProfileDTO } from "@/types";
 
 interface LandingPageProps {
@@ -37,6 +38,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
   // Sign in / Sign up Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialTab, setAuthInitialTab] = useState<"login" | "register">("login");
+  const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
 
   const handleOpenAuth = (defaultTab: "login" | "register" = "login") => {
     setAuthInitialTab(defaultTab);
@@ -747,12 +749,38 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
         </div>
       </main>
 
+      {/* Footer */}
+      <footer className="border-t border-[#E8DDCF] bg-[#FAF6F0]/80 mt-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636B60]">
+          <div className="flex items-center gap-2 text-[#2F3A2E] font-bold">
+            <GraduationCap className="w-4 h-4 text-[#2F3A2E]" />
+            <span>CampusFlow &mdash; Active Wellbeing &amp; Burnout Prevention</span>
+          </div>
+          <div className="flex items-center gap-4 flex-wrap justify-center">
+            <span>Zero Continuous Camera &bull; RAM-Only KRS PDF</span>
+            <button
+              type="button"
+              onClick={() => setIsPrivacyModalOpen(true)}
+              className="font-bold text-[#2F3A2E] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+            >
+              Kebijakan Privasi
+            </button>
+          </div>
+        </div>
+      </footer>
+
       {/* Sign In & Sign Up Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         onSuccess={handleAuthSuccess}
         defaultTab={authInitialTab}
+      />
+
+      {/* Privacy Policy Modal */}
+      <PrivacyPolicyModal
+        isOpen={isPrivacyModalOpen}
+        onClose={() => setIsPrivacyModalOpen(false)}
       />
     </div>
   );

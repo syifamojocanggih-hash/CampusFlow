@@ -17,6 +17,11 @@ import {
   type StepEventDetail,
   type CadenceIntensity,
 } from "@/utils/pedometerSensor";
+import {
+  ACTIVITY_PROFILES,
+  convertAndValidateActivity,
+  type ActivityMode,
+} from "@/utils/activityConversion";
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 
@@ -119,59 +124,109 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
 }) => {
   const engineRef = useRef<PedometerEngine | null>(null);
   const dbBaseStepsRef = useRef<number>(0);
+  const dbBaseMetsRef = useRef<number>(0);
   const engineStepsRef = useRef<number>(0);
-  const autoSyncedEngineStepsRef = useRef<number>(0);
+  const autoSyncedEquivalentStepsRef = useRef<number>(0);
   const isTrackingRef = useRef<boolean>(false);
+  const activityModeRef = useRef<ActivityMode>("WALKING");
 
+  const [activityMode, setActivityMode] = useState<ActivityMode>("WALKING");
   const [isTracking, setIsTracking] = useState(false);
+  const [rawSessionUnits, setRawSessionUnits] = useState(0);
   const [totalSteps, setTotalSteps] = useState(0);
   const [cadenceSpm, setCadenceSpm] = useState(0);
+  const [lastNetAcc, setLastNetAcc] = useState(0);
   const [intensityType, setIntensityType] = useState<CadenceIntensity>("IDLE");
   const [metMinutes, setMetMinutes] = useState(0);
   const [permissionState, setPermissionState] = useState<"unknown" | "granted" | "denied">("unknown");
   const [sensorSupported, setSensorSupported] = useState(true);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const syncDeltaStepsToBackend = async (force = false) => {
-    const unsynced = engineStepsRef.current - autoSyncedEngineStepsRef.current;
-    if (unsynced <= 0) return;
-    if (!force && unsynced < 10) return;
+  const activeProfile = ACTIVITY_PROFILES[activityMode];
+  const liveConversion = convertAndValidateActivity({
+    mode: activityMode,
+    rawUnits: rawSessionUnits,
+    cadenceSpm,
+    lastNetAcc,
+  });
 
-    autoSyncedEngineStepsRef.current += unsynced;
+  const handleSelectActivityMode = (mode: ActivityMode) => {
+    setActivityMode(mode);
+    activityModeRef.current = mode;
+    engineRef.current?.setActivityMode(mode);
+  };
+
+  const syncDeltaStepsToBackend = async (force = false) => {
+    const mode = activityModeRef.current;
+    const conv = convertAndValidateActivity({
+      mode,
+      rawUnits: engineStepsRef.current,
+      cadenceSpm,
+      lastNetAcc,
+    });
+    if (!conv.isValidMotion) return;
+
+    const unsyncedEquivalent =
+      conv.equivalentWalkingSteps - autoSyncedEquivalentStepsRef.current;
+    if (unsyncedEquivalent <= 0) return;
+    if (!force && unsyncedEquivalent < 15) return;
+
+    const profile = ACTIVITY_PROFILES[mode];
+    const durationMins = Math.max(
+      1,
+      Math.round(engineStepsRef.current / Math.max(1, profile.sensor.defaultCadence))
+    );
+    autoSyncedEquivalentStepsRef.current += unsyncedEquivalent;
     try {
       await api.submitPhysicalActivity({
         activityDate: getLocalDateKey(),
-        intensityType: "WALKING",
-        durationMinutes: Math.max(1, Math.round(unsynced / 100)),
-        stepsCount: unsynced,
-        avgCadenceSpm: cadenceSpm || 95,
+        intensityType: profile.backendIntensity,
+        durationMinutes: durationMins,
+        stepsCount: unsyncedEquivalent,
+        avgCadenceSpm: cadenceSpm || profile.sensor.defaultCadence,
         source: "WEB_SENSOR_API",
-        notes: `Sensor HP real-time (+${unsynced} langkah)`,
+        notes: `[MODE:${mode}] ${engineStepsRef.current} ${profile.unitLabel} -> +${unsyncedEquivalent} langkah setara (${conv.caloriesKcal} kkal)`,
       });
       window.dispatchEvent(new CustomEvent("campusflow:activity-logged"));
     } catch {
-      autoSyncedEngineStepsRef.current -= unsynced;
+      autoSyncedEquivalentStepsRef.current -= unsyncedEquivalent;
     }
   };
 
   useEffect(() => {
     const engine = new PedometerEngine();
+    engine.setActivityMode(activityModeRef.current);
     engineRef.current = engine;
 
     engine.setStepCallback((detail: StepEventDetail) => {
+      const mode = activityModeRef.current;
+      const conv = convertAndValidateActivity({
+        mode,
+        rawUnits: detail.totalSteps,
+        cadenceSpm: detail.cadenceSpm,
+        lastNetAcc: detail.lastNetAcc,
+      });
       engineStepsRef.current = detail.totalSteps;
-      const combinedSteps = dbBaseStepsRef.current + detail.totalSteps;
+      const combinedSteps = dbBaseStepsRef.current + conv.equivalentWalkingSteps;
+      const combinedMets = Number((dbBaseMetsRef.current + conv.metMinutes).toFixed(1));
+      setRawSessionUnits(detail.totalSteps);
       setTotalSteps(combinedSteps);
       setCadenceSpm(detail.cadenceSpm);
-      setIntensityType(detail.intensityType);
-      setMetMinutes(detail.metMinutes);
+      setLastNetAcc(detail.lastNetAcc);
+      setIntensityType(conv.isValidMotion ? detail.intensityType : "IDLE");
+      setMetMinutes(combinedMets);
       if (onStepsChange) {
-        onStepsChange(combinedSteps, detail.metMinutes);
+        onStepsChange(combinedSteps, combinedMets);
       }
       try {
         window.dispatchEvent(
           new CustomEvent("campusflow:pedometer-step", {
-            detail: { totalSteps: combinedSteps, isTracking: isTrackingRef.current },
+            detail: {
+              totalSteps: combinedSteps,
+              isTracking: isTrackingRef.current,
+              activityMode: mode,
+              isValidMotion: conv.isValidMotion,
+            },
           })
         );
       } catch {}
@@ -207,9 +262,14 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
             0
           );
           dbBaseStepsRef.current = sumSteps;
+          dbBaseMetsRef.current = sumMets;
           if (sumSteps > 0 || sumMets > 0) {
-            setTotalSteps(sumSteps + engineStepsRef.current);
-            setMetMinutes(sumMets);
+            const conv = convertAndValidateActivity({
+              mode: activityModeRef.current,
+              rawUnits: engineStepsRef.current,
+            });
+            setTotalSteps(sumSteps + conv.equivalentWalkingSteps);
+            setMetMinutes(Number((sumMets + conv.metMinutes).toFixed(1)));
           }
         }
       })
@@ -247,8 +307,9 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
         window.dispatchEvent(
           new CustomEvent("campusflow:pedometer-step", {
             detail: {
-              totalSteps: dbBaseStepsRef.current + engineStepsRef.current,
+              totalSteps: dbBaseStepsRef.current + liveConversion.equivalentWalkingSteps,
               isTracking: true,
+              activityMode: activityModeRef.current,
             },
           })
         );
@@ -261,21 +322,24 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     if (engine) {
       engine.reset();
       engineStepsRef.current = 0;
-      autoSyncedEngineStepsRef.current = 0;
+      autoSyncedEquivalentStepsRef.current = 0;
+      setRawSessionUnits(0);
       setTotalSteps(dbBaseStepsRef.current);
       setCadenceSpm(0);
+      setLastNetAcc(0);
       setIntensityType("IDLE");
-      setMetMinutes(0);
+      setMetMinutes(dbBaseMetsRef.current);
       if (onStepsChange) {
-        onStepsChange(dbBaseStepsRef.current, 0);
+        onStepsChange(dbBaseStepsRef.current, dbBaseMetsRef.current);
       }
     }
   };
 
   const handleSaveToActivity = async () => {
-    const unsynced = engineStepsRef.current - autoSyncedEngineStepsRef.current;
+    if (!liveConversion.isValidMotion) return;
+    const unsynced =
+      liveConversion.equivalentWalkingSteps - autoSyncedEquivalentStepsRef.current;
     if (unsynced <= 0 && totalSteps === 0) return;
-    const stepsToSave = unsynced > 0 ? unsynced : totalSteps;
     if (unsynced <= 0) {
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
@@ -284,14 +348,17 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     try {
       await api.submitPhysicalActivity({
         activityDate: getLocalDateKey(),
-        intensityType: intensityType === "VIGOROUS" ? "VIGOROUS" : intensityType === "WALKING" ? "WALKING" : "MODERATE",
-        durationMinutes: Math.max(1, Math.round(stepsToSave / 100)),
-        stepsCount: stepsToSave,
-        avgCadenceSpm: cadenceSpm,
+        intensityType: activeProfile.backendIntensity,
+        durationMinutes: Math.max(
+          1,
+          Math.round(rawSessionUnits / Math.max(1, activeProfile.sensor.defaultCadence))
+        ),
+        stepsCount: unsynced,
+        avgCadenceSpm: cadenceSpm || activeProfile.sensor.defaultCadence,
         source: "WEB_SENSOR_API",
-        notes: `Pedometer: ${metMinutes.toFixed(1)} MET-menit`,
+        notes: `[MODE:${activityMode}] ${rawSessionUnits} ${activeProfile.unitLabel} -> +${unsynced} langkah setara (${liveConversion.caloriesKcal} kkal)`,
       });
-      autoSyncedEngineStepsRef.current += stepsToSave;
+      autoSyncedEquivalentStepsRef.current += unsynced;
       try {
         window.dispatchEvent(new CustomEvent("campusflow:activity-logged"));
       } catch {}
@@ -302,9 +369,14 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     }
   };
 
-  // Calculations
-  const distanceKm = (totalSteps * 0.00075).toFixed(2);
-  const caloriesBurned = Math.round(totalSteps * 0.04);
+  // Calculations (gabungan basis DB + konversi nyata mode aktivitas aktif)
+  const distanceKm = (
+    dbBaseStepsRef.current * 0.00075 +
+    liveConversion.distanceKm
+  ).toFixed(2);
+  const caloriesBurned = Math.round(
+    dbBaseStepsRef.current * 0.04 + liveConversion.caloriesKcal
+  );
   const dailyTargetProgress = Math.min(100, Math.round((totalSteps / 6000) * 100));
   const markerPos = getMarkerPositionForSteps(totalSteps);
   const markerLeftPct = (markerPos.x / 920) * 100;
@@ -314,21 +386,62 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     <div className={`space-y-6 ${className}`}>
       {/* 1. Main Pedometer Route & Metrics Card */}
       <div className="learnova-card p-6 border-[#E8DDCF] bg-white space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
-              <Footprints className="w-5 h-5" />
+        {/* Header + Mode Aktivitas Sensor */}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
+                <Footprints className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E] leading-tight">
+                  Penghitung Langkah Otomatis
+                </h3>
+                <p className="text-xs text-[#636B60] mt-0.5">
+                  Pilih jenis aktivitas agar konversi langkah, kalori, &amp; MET terhitung akurat.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E] leading-tight">
-                Penghitung Langkah Otomatis
-              </h3>
-              <p className="text-xs text-[#636B60] mt-0.5">
-                Berjalan di kampus, pantau langkah dan kalori yang terbakar hari ini.
-              </p>
+
+            {/* Mode Aktivitas Pill Switcher */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#FAF6F0] p-1.5 rounded-2xl border border-[#E8DDCF]">
+              {(Object.keys(ACTIVITY_PROFILES) as ActivityMode[]).map((modeKey) => {
+                const prof = ACTIVITY_PROFILES[modeKey];
+                const active = activityMode === modeKey;
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    onClick={() => handleSelectActivityMode(modeKey)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      active
+                        ? "bg-[#243B2E] text-white shadow-2xs"
+                        : "text-[#526053] hover:text-[#1D3127] hover:bg-white"
+                    }`}
+                  >
+                    {prof.shortLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
+
+          {/* Real-time Conversion & Biomechanical Validation Status Strip */}
+          {(activityMode !== "WALKING" || !liveConversion.isValidMotion || rawSessionUnits > 0) && (
+            <div
+              className={`px-3.5 py-2 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
+                liveConversion.isValidMotion
+                  ? "bg-[#F3F6EF] border-[#D4E2C8] text-[#2F3A2E]"
+                  : "bg-amber-50 border-amber-300 text-amber-900"
+              }`}
+            >
+              <span>{liveConversion.validationMessage}</span>
+              <span className="font-mono font-bold text-[#2B6638]">
+                {rawSessionUnits} {activeProfile.unitLabel} = {liveConversion.equivalentWalkingSteps} langkah setara
+                {liveConversion.elevationMeters > 0 ? ` · +${liveConversion.elevationMeters} m naik` : ""}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Interactive Campus Walking Route Map */}

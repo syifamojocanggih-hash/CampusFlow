@@ -1,11 +1,13 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { getLocalDateKey, getLocalDayUtcRange } from "../../../shared/date/localDate.ts";
+import { getLocalDateKey } from "../../../shared/date/localDate.ts";
 import { allowedCorsOrigins, env } from "../config/env.ts";
 import {
-  queryOsBootHistoryToday,
+  queryOsBootHistoryRange,
+  type OsBootHistoryRangeSummary,
   type OsBootHistorySummary,
+  type OvernightSleepEstimate,
 } from "./osEventLogParser.ts";
 
 function resolveDefaultFrontendUrl(): string {
@@ -32,6 +34,7 @@ export interface OsScreenTimeState {
   trackingMode: "OS_LEVEL";
   platform: NodeJS.Platform;
   bootHistory?: OsBootHistorySummary;
+  overnightSleepEstimate?: OvernightSleepEstimate | null;
 }
 
 export interface OsLockState {
@@ -185,6 +188,10 @@ class OsLockService {
   };
   private lastBootHistoryFetchMs = 0;
   private bootHistoryPromise: Promise<OsBootHistorySummary> | null = null;
+  private bootHistoryRange: OsBootHistoryRangeSummary | null = null;
+  private lastBootHistoryRangeKey = "";
+  private lastBootHistoryRangeFetchMs = 0;
+  private bootHistoryRangePromise: Promise<OsBootHistoryRangeSummary> | null = null;
 
   constructor() {
     this.loadPersistedScreenTime();
@@ -245,6 +252,71 @@ class OsLockService {
     }, intervalMs);
   }
 
+  async refreshBootHistoryRange(
+    days = 7,
+    timeZone = env.APP_TIMEZONE,
+    force = false
+  ): Promise<OsBootHistoryRangeSummary> {
+    const safeDays = Math.max(1, Math.min(30, Math.round(days)));
+    const cacheKey = `${safeDays}:${timeZone}`;
+
+    if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) {
+      return (
+        this.bootHistoryRange ?? {
+          supported: this.bootHistory.supported,
+          sourceLabel: this.bootHistory.sourceLabel,
+          days: safeDays,
+          timeZone,
+          historyActiveSeconds: this.bootHistory.historyActiveSeconds,
+          sessionsToday: this.bootHistory.sessionsToday,
+          lastBootIso: this.bootHistory.lastBootIso,
+          dailySummaries: [],
+          overnightSleepEstimate: null,
+        }
+      );
+    }
+
+    const now = Date.now();
+    if (
+      !force &&
+      this.bootHistoryRange &&
+      this.lastBootHistoryRangeKey === cacheKey &&
+      now - this.lastBootHistoryRangeFetchMs < 5 * 60_000
+    ) {
+      return this.bootHistoryRange;
+    }
+
+    if (this.bootHistoryRangePromise && this.lastBootHistoryRangeKey === cacheKey) {
+      return this.bootHistoryRangePromise;
+    }
+
+    this.lastBootHistoryRangeKey = cacheKey;
+    this.bootHistoryRangePromise = queryOsBootHistoryRange(safeDays, timeZone)
+      .then((rangeSummary) => {
+        this.bootHistoryRange = rangeSummary;
+        this.lastBootHistoryRangeFetchMs = Date.now();
+        this.bootHistory = {
+          supported: rangeSummary.supported,
+          sourceLabel: rangeSummary.sourceLabel,
+          historyActiveSeconds: rangeSummary.historyActiveSeconds,
+          sessionsToday: rangeSummary.sessionsToday,
+          lastBootIso: rangeSummary.lastBootIso,
+        };
+        this.lastBootHistoryFetchMs = this.lastBootHistoryRangeFetchMs;
+
+        if (rangeSummary.historyActiveSeconds > this.osActiveSecondsToday) {
+          this.osActiveSecondsToday = rangeSummary.historyActiveSeconds;
+          this.persistScreenTime(true);
+        }
+        return rangeSummary;
+      })
+      .finally(() => {
+        this.bootHistoryRangePromise = null;
+      });
+
+    return this.bootHistoryRangePromise;
+  }
+
   async refreshBootHistory(force = false): Promise<OsBootHistorySummary> {
     if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) {
       return this.bootHistory;
@@ -257,19 +329,14 @@ class OsLockService {
       return this.bootHistoryPromise;
     }
 
-    const todayKey = getLocalTodayDateKey();
-    const { startUtc } = getLocalDayUtcRange(todayKey, env.APP_TIMEZONE);
-
-    this.bootHistoryPromise = queryOsBootHistoryToday(startUtc, env.APP_TIMEZONE)
-      .then((summary) => {
-        this.bootHistory = summary;
-        this.lastBootHistoryFetchMs = Date.now();
-        if (summary.historyActiveSeconds > this.osActiveSecondsToday) {
-          this.osActiveSecondsToday = summary.historyActiveSeconds;
-          this.persistScreenTime(true);
-        }
-        return summary;
-      })
+    this.bootHistoryPromise = this.refreshBootHistoryRange(7, env.APP_TIMEZONE, force)
+      .then((rangeSummary) => ({
+        supported: rangeSummary.supported,
+        sourceLabel: rangeSummary.sourceLabel,
+        historyActiveSeconds: rangeSummary.historyActiveSeconds,
+        sessionsToday: rangeSummary.sessionsToday,
+        lastBootIso: rangeSummary.lastBootIso,
+      }))
       .finally(() => {
         this.bootHistoryPromise = null;
       });
@@ -409,6 +476,7 @@ public class IdleTime {
       trackingMode: "OS_LEVEL",
       platform: process.platform,
       bootHistory: this.bootHistory,
+      overnightSleepEstimate: this.bootHistoryRange?.overnightSleepEstimate ?? null,
     };
   }
 

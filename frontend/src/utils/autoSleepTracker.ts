@@ -4,10 +4,12 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { privacyConsentManager } from "@/utils/privacyConsent";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import type { AutoSleepRecordDTO, SleepDetectionSource } from "@/types";
 import {
   computeAutoSleepFromWindow,
+  convertOsSleepEstimateToRecord,
   formatTimeHHMM,
   getLocalTodayDateString,
   parseHHMMToTimestamps,
@@ -53,6 +55,7 @@ class AutoSleepTracker {
   private isStarted = false;
   private lastActivityWriteMs = 0;
   private cleanupElectronListener: (() => void) | null = null;
+  private unsubscribeConsent: (() => void) | null = null;
 
   constructor() {
     this.activeUserId = this.readStoredUserId();
@@ -114,7 +117,10 @@ class AutoSleepTracker {
 
   private async hydrateFromBackend(expectedUserId: string) {
     const token = api.getToken();
-    if (!token || token.startsWith("mock-jwt-")) return;
+    if (!token || token.startsWith("mock-jwt-")) {
+      await this.hydrateFromOsEventLog(expectedUserId);
+      return;
+    }
     try {
       const res = await api.getTodayWellbeing();
       if (this.activeUserId !== expectedUserId) return;
@@ -128,9 +134,31 @@ class AutoSleepTracker {
           isConfirmed: true,
         });
         this.setRecord(hydrated, false);
+        return;
       }
     } catch {
       // ignore offline error
+    }
+
+    if (this.activeUserId === expectedUserId && this.record.sleepHours === 0) {
+      await this.hydrateFromOsEventLog(expectedUserId);
+    }
+  }
+
+  private async hydrateFromOsEventLog(expectedUserId: string | null) {
+    if (!privacyConsentManager.isOsScreenTimeAllowed()) return;
+    if (this.record.sleepHours > 0 || this.record.isConfirmed) return;
+    try {
+      const history = await screenTimeTracker.refreshBootHistoryRange(7, false);
+      if (expectedUserId !== null && this.activeUserId !== expectedUserId) return;
+      if (this.record.sleepHours > 0 || this.record.isConfirmed) return;
+
+      const converted = convertOsSleepEstimateToRecord(history?.overnightSleepEstimate, 5);
+      if (converted) {
+        this.setRecord(converted, Boolean(this.activeUserId));
+      }
+    } catch {
+      // Abaikan jika backend/OS Log tidak tersedia
     }
   }
 
@@ -216,8 +244,10 @@ class AutoSleepTracker {
     if (this.record.sleepHours > 0 && this.activeUserId) {
       void this.syncWithBackend(this.record);
     } else if (this.activeUserId) {
-      // Muat dari MySQL jika user sudah check-in/mencatat tidur hari ini di perangkat lain
+      // Muat dari MySQL terlebih dahulu, lalu fallback otomatis ke estimasi OS Event Log semalam
       void this.hydrateFromBackend(this.activeUserId);
+    } else if (this.record.sleepHours === 0) {
+      void this.hydrateFromOsEventLog(null);
     }
 
     window.addEventListener("pointerdown", this.handleUserActivity, { passive: true });
@@ -265,6 +295,18 @@ class AutoSleepTracker {
         })
         .catch(() => {});
     }
+
+    if (!this.unsubscribeConsent) {
+      this.unsubscribeConsent = privacyConsentManager.subscribe(() => {
+        if (
+          privacyConsentManager.isOsScreenTimeAllowed() &&
+          this.record.sleepHours === 0 &&
+          !this.record.isConfirmed
+        ) {
+          void this.hydrateFromOsEventLog(this.activeUserId);
+        }
+      });
+    }
   }
 
   stop() {
@@ -278,6 +320,10 @@ class AutoSleepTracker {
     if (this.cleanupElectronListener) {
       this.cleanupElectronListener();
       this.cleanupElectronListener = null;
+    }
+    if (this.unsubscribeConsent) {
+      this.unsubscribeConsent();
+      this.unsubscribeConsent = null;
     }
   }
 

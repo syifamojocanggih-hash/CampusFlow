@@ -8,7 +8,7 @@ import {
   toCalendarDateOnly,
 } from "../../../shared/date/localDate.ts";
 import { prisma } from "../lib/prisma.ts";
-import { sendSuccess } from "../lib/response.ts";
+import { AppError, sendSuccess } from "../lib/response.ts";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateActivityMets } from "../services/clinicalScoring.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
@@ -33,13 +33,46 @@ const createActivitySchema = z.object({
   notes: z.string().max(255).optional(),
 });
 
+const MODE_METS_RATES: Record<string, { mets: number; maxEquivalentPerMin: number; maxCadence: number }> = {
+  WALKING: { mets: 3.3, maxEquivalentPerMin: 160, maxCadence: 145 },
+  STAIR_CLIMBING: { mets: 8.0, maxEquivalentPerMin: 240, maxCadence: 130 },
+  CYCLING: { mets: 6.8, maxEquivalentPerMin: 220, maxCadence: 140 },
+  JOGGING: { mets: 8.0, maxEquivalentPerMin: 340, maxCadence: 225 },
+  ACTIVE_WORKOUT: { mets: 5.0, maxEquivalentPerMin: 180, maxCadence: 120 },
+};
+
 activitiesRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res) => {
   const body = createActivitySchema.parse(req.body);
+  const modeMatch = body.notes?.match(/\[MODE:([A-Z_]+)\]/);
+  const activityMode = modeMatch?.[1];
+  const modeRule = activityMode ? MODE_METS_RATES[activityMode] : undefined;
+
+  // Validasi biomekanik per mode aktivitas (mencegah spike kocokan / konversi tidak masuk akal)
+  if (modeRule && body.source === "WEB_SENSOR_API") {
+    if (body.avgCadenceSpm > modeRule.maxCadence) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        `Ritme ${body.avgCadenceSpm}/mnt melebihi batas wajar untuk aktivitas ${activityMode}.`
+      );
+    }
+    const maxAllowedSteps = Math.max(150, body.durationMinutes * modeRule.maxEquivalentPerMin);
+    if (body.stepsCount > maxAllowedSteps) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        `Jumlah langkah konversi (${body.stepsCount}) tidak sesuai dengan durasi ${body.durationMinutes} menit pada mode ${activityMode}.`
+      );
+    }
+  }
+
   const userId = req.user!.sub;
   const tz = await getUserTimeZone(userId);
   const activityDateKey = formatCalendarDateKey(body.activityDate, tz);
   const activityDate = toCalendarDateOnly(activityDateKey, tz);
-  const calculatedMets = calculateActivityMets(body.intensityType, body.durationMinutes);
+  const calculatedMets = modeRule
+    ? Number((modeRule.mets * body.durationMinutes).toFixed(1))
+    : calculateActivityMets(body.intensityType, body.durationMinutes);
 
   const activity = await prisma.physicalActivity.create({
     data: {

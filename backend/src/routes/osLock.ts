@@ -1,11 +1,14 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { getLocalDateKey, toCalendarDateOnly } from "../../../shared/date/localDate.ts";
+import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
 import { sendSuccess } from "../lib/response.ts";
 import { optionalAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
+import type { OsBootHistoryRangeSummary } from "../services/osEventLogParser.ts";
 import { osLockService } from "../services/osLockService.ts";
+import { privacyConsentStore } from "../services/privacyConsentStore.ts";
 import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const osLockRouter = Router();
@@ -61,6 +64,61 @@ async function syncUserScreenTimeWithDb(
   return { syncedMinutes: mergedMins, mergedSeconds };
 }
 
+const lastHistoryDbSyncByUser = new Map<string, number>();
+
+async function syncBootHistoryRangeWithDb(
+  userId: string,
+  range: OsBootHistoryRangeSummary,
+  timeZone: string
+): Promise<boolean> {
+  const now = Date.now();
+  const prevSync = lastHistoryDbSyncByUser.get(userId) ?? 0;
+  if (now - prevSync < 60_000) {
+    return false;
+  }
+  lastHistoryDbSyncByUser.set(userId, now);
+
+  let syncedAny = false;
+  for (const day of range.dailySummaries) {
+    if (day.totalActiveMinutes <= 0) continue;
+    const logDate = toCalendarDateOnly(day.dateKey, timeZone);
+    const existing = await prisma.dailyFussionLog.findUnique({
+      where: { userId_logDate: { userId, logDate } },
+      select: { totalScreenTimeMins: true, sleepHours: true },
+    });
+
+    const dbMins = existing?.totalScreenTimeMins ?? 0;
+    const mergedMins = Math.max(dbMins, day.totalActiveMinutes);
+    const isToday = range.overnightSleepEstimate?.dateKey === day.dateKey;
+    const estimatedSleep =
+      isToday && range.overnightSleepEstimate
+        ? range.overnightSleepEstimate.estimatedSleepHours
+        : 7.0;
+
+    if (!existing || mergedMins > dbMins) {
+      await prisma.dailyFussionLog.upsert({
+        where: { userId_logDate: { userId, logDate } },
+        update: { totalScreenTimeMins: mergedMins },
+        create: {
+          userId,
+          logDate,
+          totalScreenTimeMins: mergedMins,
+          sleepHours: estimatedSleep,
+          academicLoadScore: 0,
+          screenFatigueScore: 0,
+          recoveryScore: 0,
+          verifiedBreakCount: 0,
+          burnoutIndex: 0,
+          status: "LOW",
+        },
+      });
+      await recalculateTodayBurnoutLog(userId, day.dateKey, timeZone);
+      syncedAny = true;
+    }
+  }
+  return syncedAny;
+}
+
 const armPayloadSchema = z.object({
   durationSeconds: z.coerce.number().int().min(1).max(86400).default(15),
   reason: z.string().min(1).max(200).optional(),
@@ -104,6 +162,29 @@ osLockRouter.get("/status", (_req: Request, res: Response) => {
 });
 
 osLockRouter.get("/screentime", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (req.user?.sub && privacyConsentStore.isOsTrackingExplicitlyDisabled(req.user.sub)) {
+    return sendSuccess(res, {
+      dateKey: getLocalDateKey(new Date(), env.APP_TIMEZONE),
+      osActiveSeconds: 0,
+      osActiveMinutes: 0,
+      osActiveHours: 0,
+      osIdleSeconds: 0,
+      isOsActive: false,
+      idleThresholdSeconds: 180,
+      trackingMode: "OS_LEVEL",
+      platform: process.platform,
+      trackingDisabledByConsent: true,
+      bootHistory: {
+        supported: false,
+        sourceLabel: "Dinonaktifkan oleh preferensi privasi pengguna",
+        historyActiveSeconds: 0,
+        sessionsToday: [],
+        lastBootIso: null,
+      },
+      overnightSleepEstimate: null,
+    });
+  }
+
   if (req.query.refreshHistory === "1" || req.query.refreshHistory === "true") {
     await osLockService.refreshBootHistory(true);
   }
@@ -130,6 +211,54 @@ osLockRouter.get("/screentime", optionalAuth, async (req: AuthenticatedRequest, 
   }
 
   sendSuccess(res, state);
+});
+
+osLockRouter.get("/history", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const daysRaw = req.query.days !== undefined ? Number(req.query.days) : 7;
+  const days = Number.isFinite(daysRaw) ? Math.max(1, Math.min(30, Math.round(daysRaw))) : 7;
+  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+  const autoSync = req.query.autoSync !== "false";
+
+  if (req.user?.sub && privacyConsentStore.isOsTrackingExplicitlyDisabled(req.user.sub)) {
+    return sendSuccess(res, {
+      supported: false,
+      sourceLabel: "Dinonaktifkan oleh preferensi privasi pengguna",
+      days,
+      timeZone: env.APP_TIMEZONE,
+      historyActiveSeconds: 0,
+      sessionsToday: [],
+      lastBootIso: null,
+      dailySummaries: [],
+      overnightSleepEstimate: null,
+      syncedToDb: false,
+      trackingDisabledByConsent: true,
+    });
+  }
+
+  let timeZone: string = env.APP_TIMEZONE;
+  if (req.user?.sub) {
+    try {
+      timeZone = await getUserTimeZone(req.user.sub);
+    } catch {
+      timeZone = env.APP_TIMEZONE;
+    }
+  }
+
+  const history = await osLockService.refreshBootHistoryRange(days, timeZone, forceRefresh);
+  let syncedToDb = false;
+
+  if (req.user?.sub && autoSync && history.supported && history.dailySummaries.length > 0) {
+    try {
+      syncedToDb = await syncBootHistoryRangeWithDb(req.user.sub, history, timeZone);
+    } catch {
+      // Fallback ke data OS Event Log lokal jika DB sedang offline
+    }
+  }
+
+  sendSuccess(res, {
+    ...history,
+    syncedToDb,
+  });
 });
 
 osLockRouter.post("/screentime/sync", optionalAuth, async (req: AuthenticatedRequest, res: Response) => {

@@ -4,6 +4,7 @@
  */
 
 import type { PedometerSampleResult } from "@/types";
+import { ACTIVITY_PROFILES, type ActivityMode } from "./activityConversion.ts";
 
 export type CadenceIntensity = "IDLE" | "WALKING" | "MODERATE" | "VIGOROUS";
 
@@ -67,6 +68,7 @@ export class PedometerEngine {
   private accumulatedMetMinutes: number = 0;
   private lastCalculationTime: number = 0;
   private isListening: boolean = false;
+  private activityMode: ActivityMode = "WALKING";
   private onStepCallback: StepCallback | null = null;
   private motionListener: ((e: DeviceMotionEvent) => void) | null = null;
   private cadenceIntervalTimer: number | null = null;
@@ -77,6 +79,17 @@ export class PedometerEngine {
 
   public setStepCallback(cb: StepCallback | null) {
     this.onStepCallback = cb;
+  }
+
+  public setActivityMode(mode: ActivityMode): void {
+    this.activityMode = mode;
+    const sensor = ACTIVITY_PROFILES[mode].sensor;
+    this.config.accelerationThreshold = sensor.accelerationThreshold;
+    this.config.minStepIntervalMs = sensor.minStepIntervalMs;
+  }
+
+  public getActivityMode(): ActivityMode {
+    return this.activityMode;
   }
 
   /**
@@ -100,12 +113,16 @@ export class PedometerEngine {
       this.magBuffer.reduce((sum, val) => sum + val, 0) / this.magBuffer.length;
     const aNet = aMag - meanMag;
 
-    // 3. Step Detection: jika aNet > 1.35 m/s^2 dan interval valid
+    // 3. Step Detection & Anti-Spike Validation per mode aktivitas:
+    const profile = ACTIVITY_PROFILES[this.activityMode];
     let stepDetected = false;
-    if (aNet > this.config.accelerationThreshold) {
+    if (
+      aNet > this.config.accelerationThreshold &&
+      aNet <= profile.sensor.maxPlausibleNetAcc
+    ) {
       const timeSinceLastStep = now - this.lastStepTimestamp;
 
-      // Anti-shake filter: tolak getaran < 250ms (lebih dari 240 SPM)
+      // Anti-shake filter: tolak getaran lebih cepat dari interval minimum mode aktif
       if (this.lastStepTimestamp === 0 || timeSinceLastStep >= this.config.minStepIntervalMs) {
         this.totalSteps += 1;
         this.lastStepTimestamp = now;
@@ -120,15 +137,19 @@ export class PedometerEngine {
       this.stepTimestamps.shift();
     }
 
-    // Integrasi MET-menit kontinu
+    // Integrasi MET-menit kontinu sesuai profil aktivitas nyata (tangga, sepeda, jogging, jalan)
     if (this.lastCalculationTime === 0) {
       this.lastCalculationTime = now;
     } else {
       const dtMinutes = (now - this.lastCalculationTime) / 60000;
       this.lastCalculationTime = now;
       const cadence = this.calculateCadence(now);
-      const { metMultiplier } = classifyCadence(cadence);
-      this.accumulatedMetMinutes += metMultiplier * dtMinutes;
+      const { metMultiplier: cadenceMets } = classifyCadence(cadence);
+      const effectiveMets =
+        cadence >= profile.sensor.minValidCadence && cadence <= profile.sensor.maxValidCadence
+          ? Math.max(cadenceMets, profile.mets)
+          : cadenceMets;
+      this.accumulatedMetMinutes += effectiveMets * dtMinutes;
     }
 
     if (stepDetected && this.onStepCallback) {

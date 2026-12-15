@@ -7,8 +7,10 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Check,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 import type { UserProfileDTO } from "@/types";
 
 interface AuthModalProps {
@@ -29,6 +31,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedPolicy, setAcceptedPolicy] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
 
   // Sync tab state when modal is opened or defaultTab changes
   useEffect(() => {
@@ -37,6 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMessage(null);
       setInfoMessage(null);
       setShowPassword(false);
+      setShowPrivacyModal(false);
     }
   }, [isOpen, defaultTab]);
 
@@ -64,6 +69,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMessage("Silakan masukkan password.");
       return;
     }
+    if (!acceptedPolicy) {
+      setErrorMessage("Silakan centang persetujuan Kebijakan Privasi & Izin Perangkat terlebih dahulu.");
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -89,6 +98,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMessage("Password minimal terdiri dari 6 karakter.");
       return;
     }
+    if (!acceptedPolicy) {
+      setErrorMessage("Silakan centang persetujuan Kebijakan Privasi & Izin Perangkat terlebih dahulu.");
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -109,6 +122,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleDemoLogin = async () => {
+    if (!acceptedPolicy) {
+      setErrorMessage("Silakan centang persetujuan Kebijakan Privasi & Izin Perangkat terlebih dahulu.");
+      return;
+    }
     setIsLoading(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -126,9 +143,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const inputClass =
     "w-full px-4 py-2.5 rounded-xl bg-white border border-[#DCE0D8] text-xs sm:text-[13px] text-[#1F2D22] placeholder-[#949B93] focus:outline-none focus:border-[#365338] focus:ring-2 focus:ring-[#365338]/15 transition-all";
 
+  const consentBlock = (
+    <div className="rounded-xl bg-[#FAF6F0] border border-[#E6DFD1] px-3 py-2.5 flex items-start gap-2.5">
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={acceptedPolicy}
+        onClick={() => {
+          setAcceptedPolicy((prev) => !prev);
+          if (errorMessage?.includes("Kebijakan Privasi")) {
+            setErrorMessage(null);
+          }
+        }}
+        className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+          acceptedPolicy
+            ? "bg-[#365338] border-[#365338] text-white"
+            : "bg-white border-[#B9B0A0] hover:border-[#365338]"
+        }`}
+        aria-label="Setujui Kebijakan Privasi dan Izin Perangkat CampusFlow"
+      >
+        {acceptedPolicy && <Check className="w-3 h-3 stroke-[3]" />}
+      </button>
+      <div className="text-[11px] text-[#4C564C] leading-snug">
+        <span>Saya menyetujui </span>
+        <button
+          type="button"
+          onClick={() => setShowPrivacyModal(true)}
+          className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer text-left"
+        >
+          Kebijakan Privasi, Izin Perangkat &amp; Batasan Aktivitas Wajar
+        </button>
+        <span> CampusFlow.</span>
+      </div>
+    </div>
+  );
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 sm:p-6 animate-in fade-in duration-200">
-      <div className="bg-white rounded-[1.85rem] max-w-[880px] w-full shadow-2xl border border-[#E6E2D8] overflow-hidden grid grid-cols-1 md:grid-cols-12 relative max-h-[92vh] md:h-[590px] overflow-y-auto md:overflow-hidden">
+      <div className="bg-white rounded-[1.85rem] max-w-[880px] w-full shadow-2xl border border-[#E6E2D8] overflow-hidden grid grid-cols-1 md:grid-cols-12 relative max-h-[92vh] md:h-[640px] overflow-y-auto md:overflow-hidden">
         {/* ========================================================
             LEFT BRAND HERO PANEL (Desktop full column / Mobile compact header)
             ======================================================== */}
@@ -238,7 +290,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* ========================================================
             RIGHT FORM PANEL (Sama ukuran desktop, lega & rapi)
             ======================================================== */}
-        <div className="md:col-span-7 bg-white -mt-5 md:mt-0 rounded-t-3xl md:rounded-none p-7 sm:p-9 md:px-11 md:py-10 relative z-20 flex flex-col justify-center md:overflow-y-auto">
+        <div className="md:col-span-7 bg-white -mt-5 md:mt-0 rounded-t-3xl md:rounded-none p-7 sm:p-9 md:px-11 md:py-8 relative z-20 flex flex-col md:overflow-y-auto">
           {/* Desktop Close Button */}
           <button
             type="button"
@@ -250,7 +302,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <X className="w-4 h-4" />
           </button>
 
-          <div className="space-y-5 md:pr-2">
+          <div className="space-y-4 my-auto md:pr-2">
             {/* Heading */}
             <div>
               <h3 className="font-heading font-extrabold text-xl sm:text-[1.5rem] text-[#1D2B20] leading-tight">
@@ -327,6 +379,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
+                {consentBlock}
+
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -335,6 +389,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <span>{isLoading ? "Memproses Masuk..." : "Masuk ke Dashboard"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+
+                <p className="text-[11px] text-center text-[#636B60] leading-relaxed">
+                  Dengan masuk, Anda menyetujui{" "}
+                  <button
+                    type="button"
+                    onClick={() => setShowPrivacyModal(true)}
+                    className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                  >
+                    Kebijakan Privasi CampusFlow
+                  </button>
+                  . Kamera default OFF &amp; PDF diproses sementara di RAM.
+                </p>
 
                 {/* Divider "atau" */}
                 <div className="relative flex items-center justify-center py-1">
@@ -454,6 +520,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                 </div>
 
+                {consentBlock}
+
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -462,6 +530,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <span>{isLoading ? "Mendaftarkan Akun..." : "Daftar Akun Baru"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
+
+                <p className="text-[11px] text-center text-[#636B60] leading-relaxed">
+                  Dengan mendaftar, Anda memahami &amp; menyetujui{" "}
+                  <button
+                    type="button"
+                    onClick={() => setShowPrivacyModal(true)}
+                    className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                  >
+                    Kebijakan Privasi CampusFlow
+                  </button>
+                  . Data dapat dihapus penuh kapan saja di Pengaturan.
+                </p>
 
                 <p className="text-xs text-center text-[#636B60] pt-1">
                   Sudah memiliki akun mahasiswa?{" "}
@@ -482,6 +562,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Modal Detail Kebijakan Privasi & Transparansi Data */}
+      <PrivacyPolicyModal
+        isOpen={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
+        onAcceptPolicy={() => {
+          setAcceptedPolicy(true);
+          if (errorMessage?.includes("Kebijakan Privasi")) {
+            setErrorMessage(null);
+          }
+          setShowPrivacyModal(false);
+        }}
+      />
     </div>
   );
 };
