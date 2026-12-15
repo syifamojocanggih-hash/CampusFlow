@@ -148,26 +148,30 @@ export const HistoryView: React.FC = () => {
       </div>
 
       {/* Stats Summary Cards */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="learnova-card p-5 flex items-center gap-4 border-[#E8DDCF]">
-          <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
-            <Flame className="w-6 h-6 fill-[#2F3A2E]" />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="learnova-card p-3 sm:p-5 flex items-center gap-2 sm:gap-4 border-[#E8DDCF] min-w-0">
+          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
+            <Flame className="w-4 h-4 sm:w-6 sm:h-6 fill-[#2F3A2E]" />
           </div>
-          <div>
-            <span className="text-xs font-semibold text-[#636B60]">Current Streak</span>
-            <p className="text-xl font-heading font-extrabold text-[#2F3A2E] mt-0.5">
+          <div className="min-w-0 flex-1">
+            <span className="block text-[10px] min-[400px]:text-[11px] sm:text-xs font-semibold text-[#636B60] whitespace-nowrap">
+              Current Streak
+            </span>
+            <p className="text-base sm:text-xl font-heading font-extrabold text-[#2F3A2E] mt-0.5 whitespace-nowrap">
               {weeklySummary.currentStreakDays} Hari
             </p>
           </div>
         </div>
 
-        <div className="learnova-card p-5 flex items-center gap-4 border-[#E8DDCF]">
-          <div className="w-12 h-12 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
-            <Award className="w-6 h-6" />
+        <div className="learnova-card p-3 sm:p-5 flex items-center gap-2 sm:gap-4 border-[#E8DDCF] min-w-0">
+          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
+            <Award className="w-4 h-4 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <span className="text-xs font-semibold text-[#636B60]">Total Akumulasi XP</span>
-            <p className="text-xl font-heading font-extrabold text-[#2F3A2E] mt-0.5">
+          <div className="min-w-0 flex-1">
+            <span className="block text-[10px] min-[400px]:text-[11px] sm:text-xs font-semibold text-[#636B60] tracking-tight sm:tracking-normal whitespace-nowrap">
+              Total Akumulasi XP
+            </span>
+            <p className="text-base sm:text-xl font-heading font-extrabold text-[#2F3A2E] mt-0.5 whitespace-nowrap">
               {weeklySummary.xpPoints} XP
             </p>
           </div>

@@ -40,7 +40,6 @@ const VALID_TABS: ReadonlyArray<TabKey> = [
   "history",
   "profile",
   "settings",
-  "vision-lab",
 ];
 
 function formatRelativeTimeId(isoDate: string): string {

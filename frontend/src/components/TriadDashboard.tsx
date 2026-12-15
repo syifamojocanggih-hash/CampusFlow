@@ -546,9 +546,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           />
         </svg>
 
-        {/* Dynamic Celestial Sky Illustration: Top-right beside ring on mobile, bottom-right on sm+/desktop */}
+        {/* Dynamic Celestial Sky Illustration: Aligned horizontally with ring on mobile, bottom-right on sm+/desktop */}
         <div
-          className="absolute top-12 right-2 sm:top-auto sm:bottom-1 sm:right-6 w-52 h-32 sm:w-56 sm:h-32 md:w-72 md:h-36 opacity-95 select-none pointer-events-auto z-0 group cursor-pointer flex items-end justify-center"
+          className="absolute top-[62px] right-3 sm:top-auto sm:bottom-1 sm:right-6 w-44 h-28 sm:w-56 sm:h-32 md:w-72 md:h-36 opacity-95 select-none pointer-events-auto z-0 group cursor-pointer flex items-center sm:items-end justify-center"
           onClick={handleToggleTimeOfDay}
           title={isDayTime ? "Suasana Pagi/Siang ☀️ • Klik untuk beralih ke Malam" : "Suasana Malam 🌙 • Klik untuk beralih ke Siang"}
         >
@@ -880,9 +880,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           </svg>
         </div>
 
-        {/* Top-Right Unified Capsule: In-flow on small screens so it never overlaps the gauge; floating top-right on md+ */}
-        <div className="relative z-20 flex justify-end mb-3 sm:mb-4 md:mb-0 md:absolute md:top-5 md:right-6 select-none">
-          <div className="inline-flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/95 hover:bg-white backdrop-blur-md border border-white/95 shadow-xs text-[#2F3A2E] transition-all max-w-full">
+        {/* Top-Right Unified Capsule: Centered in-flow on mobile; floating top-right on md+ */}
+        <div className="relative z-20 flex justify-center md:justify-end mb-3 sm:mb-4 md:mb-0 md:absolute md:top-5 md:right-6 select-none">
+          <div className="inline-flex flex-wrap items-center justify-center md:justify-end gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/95 hover:bg-white backdrop-blur-md border border-white/95 shadow-xs text-[#2F3A2E] transition-all max-w-full">
             {/* Live Digital Clock */}
             <div className="flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-[#5C6B5C]" />
@@ -924,36 +924,36 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
 
         <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-8 md:pt-2">
           {/* Circular Ring Gauge */}
-          <div className="relative w-24 h-24 sm:w-28 sm:h-28 lg:w-32 lg:h-32 shrink-0 flex items-center justify-center select-none">
+          <div className="relative w-28 h-28 sm:w-32 sm:h-32 lg:w-36 lg:h-36 ml-2 sm:ml-3 shrink-0 flex items-center justify-center select-none">
             <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 100 100">
               <circle
                 cx="50"
                 cy="50"
-                r="42"
+                r="44"
                 stroke={statusMeta.trackColor}
-                strokeWidth="7.5"
+                strokeWidth="7"
                 fill="none"
               />
               <circle
                 cx="50"
                 cy="50"
-                r="42"
+                r="44"
                 stroke={statusMeta.ringColor}
-                strokeWidth="7.5"
-                strokeDasharray={263.89}
-                strokeDashoffset={263.89 - (Math.min(100, burnoutIndex) / 100) * 263.89}
+                strokeWidth="7"
+                strokeDasharray={276.46}
+                strokeDashoffset={276.46 - (Math.min(100, burnoutIndex) / 100) * 276.46}
                 strokeLinecap="round"
                 fill="none"
                 className="transition-all duration-1000 ease-out"
               />
               {/* 12 o'clock Status Indicator Dot */}
-              <circle cx="92" cy="50" r="4" fill={statusMeta.ringColor} />
+              <circle cx="94" cy="50" r="3.75" fill={statusMeta.ringColor} />
             </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
               <span className="text-3xl sm:text-4xl font-heading font-extrabold text-[#1E2E24] sensor-num leading-none">
                 {Math.round(burnoutIndex)}
               </span>
-              <span className="text-[10px] text-[#5C6B5C] font-bold uppercase tracking-wider mt-1">
+              <span className="text-[9px] sm:text-[10px] text-[#5C6B5C] font-bold uppercase tracking-wide mt-1 whitespace-nowrap">
                 Index / 100
               </span>
             </div>

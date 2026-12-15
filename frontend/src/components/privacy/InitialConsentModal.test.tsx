@@ -91,6 +91,9 @@ describe("InitialConsentModal", () => {
     expect(
       screen.getByText(/Persetujuan fungsi inti & Kebijakan Privasi diperlukan/i)
     ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Hanya Fitur Dasar/i }));
+    expect(onComplete).not.toHaveBeenCalled();
   });
 
   it("allows rejecting all optional tracking with 'Hanya Fitur Dasar' and enforces OS consent", async () => {

@@ -130,7 +130,7 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   const isTrackingRef = useRef<boolean>(false);
   const activityModeRef = useRef<ActivityMode>("WALKING");
 
-  const [activityMode, setActivityMode] = useState<ActivityMode>("WALKING");
+  const activityMode: ActivityMode = "WALKING";
   const [isTracking, setIsTracking] = useState(false);
   const [rawSessionUnits, setRawSessionUnits] = useState(0);
   const [totalSteps, setTotalSteps] = useState(0);
@@ -149,12 +149,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     cadenceSpm,
     lastNetAcc,
   });
-
-  const handleSelectActivityMode = (mode: ActivityMode) => {
-    setActivityMode(mode);
-    activityModeRef.current = mode;
-    engineRef.current?.setActivityMode(mode);
-  };
 
   const syncDeltaStepsToBackend = async (force = false) => {
     const mode = activityModeRef.current;
@@ -398,38 +392,16 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
                   Penghitung Langkah Otomatis
                 </h3>
                 <p className="text-xs text-[#636B60] mt-0.5">
-                  Pilih jenis aktivitas agar konversi langkah, kalori, &amp; MET terhitung akurat.
+                  Sensor gerak otomatis menghitung langkah, jarak, kalori, &amp; MET harian Anda.
                 </p>
               </div>
-            </div>
-
-            {/* Mode Aktivitas Pill Switcher (1 baris utuh) */}
-            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 bg-[#FAF6F0] p-1 sm:p-1.5 rounded-2xl border border-[#E8DDCF] w-full sm:w-fit shrink-0 overflow-x-auto">
-              {(Object.keys(ACTIVITY_PROFILES) as ActivityMode[]).map((modeKey) => {
-                const prof = ACTIVITY_PROFILES[modeKey];
-                const active = activityMode === modeKey;
-                return (
-                  <button
-                    key={modeKey}
-                    type="button"
-                    onClick={() => handleSelectActivityMode(modeKey)}
-                    className={`flex-1 sm:flex-none whitespace-nowrap shrink-0 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer text-center ${
-                      active
-                        ? "bg-[#243B2E] text-white shadow-2xs"
-                        : "text-[#526053] hover:text-[#1D3127] hover:bg-white"
-                    }`}
-                  >
-                    {prof.shortLabel}
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
 
         {/* Interactive Campus Walking Route Map */}
-        <div className="relative rounded-[1.5rem] bg-gradient-to-b from-[#F1F5EC] via-[#F4F6EE] to-[#E6EEE0] border border-[#E2D9CB] overflow-x-auto overflow-y-hidden">
-          <div className="relative w-full min-w-[540px] h-[230px] sm:h-[250px] select-none">
+        <div className="relative rounded-[1.5rem] bg-gradient-to-b from-[#F1F5EC] via-[#F4F6EE] to-[#E6EEE0] border border-[#E2D9CB] overflow-hidden">
+          <div className="relative w-full aspect-[2.3/1] min-h-[150px] sm:aspect-auto sm:h-[235px] md:h-[250px] select-none">
             <svg
               viewBox="0 0 920 230"
               preserveAspectRatio="none"
@@ -440,12 +412,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
               <g fill="#FCFBF7" opacity="0.95">
                 <path d="M136,52 C136,44 144,39 154,40 C159,32 173,30 183,36 C191,35 199,40 199,47 C199,54 191,58 182,58 L146,58 C140,58 136,55 136,52 Z" />
                 <path d="M478,42 C478,34 487,28 498,30 C505,21 522,19 534,26 C544,24 554,30 554,38 C554,46 544,50 533,50 L490,50 C483,50 478,47 478,42 Z" />
-              </g>
-
-              {/* Warm Sun & Soft Halo (Top-Right Sky) */}
-              <g>
-                <circle cx="776" cy="54" r="38" fill="#E8DDCF" fillOpacity="0.88" />
-                <circle cx="776" cy="54" r="22" fill="#E3A845" />
               </g>
 
               {/* 3 Layered Rolling Sage Campus Hills */}
@@ -510,6 +476,15 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
               />
             </svg>
 
+            {/* Warm Sun & Soft Halo (True 1:1 Circle, immune to SVG aspect stretching) */}
+            <div
+              aria-hidden="true"
+              style={{ left: "79%", top: "21%" }}
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-11 h-11 sm:w-16 sm:h-16 md:w-[74px] md:h-[74px] rounded-full bg-[#E8DDCF]/90 flex items-center justify-center"
+            >
+              <div className="w-6 h-6 sm:w-9 sm:h-9 md:w-11 md:h-11 rounded-full bg-[#E3A845]" />
+            </div>
+
             {/* Milestone Nodes & Labels */}
             {CAMPUS_MILESTONES.map((milestone) => {
               const isReached = totalSteps >= milestone.steps;
@@ -522,29 +497,29 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
                   className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10"
                 >
                   <div
-                    className={`w-10 h-10 rounded-full border-[2.5px] flex items-center justify-center transition-all shadow-xs ${
+                    className={`w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full border-2 sm:border-[2.5px] flex items-center justify-center transition-all shadow-xs ${
                       isReached
                         ? "bg-[#CFD8C4] border-[#2F3A2E] text-[#2F3A2E]"
                         : "bg-[#FCFBF7] border-[#E0D5C5] text-[#4C5C4E]"
                     }`}
                   >
-                    {milestone.icon === "home" && <Home className="w-4 h-4" />}
-                    {milestone.icon === "book" && <BookOpen className="w-4 h-4" />}
-                    {milestone.icon === "waves" && <Waves className="w-4 h-4" />}
-                    {milestone.icon === "flag" && <Flag className="w-4 h-4" />}
+                    {milestone.icon === "home" && <Home className="w-3 h-3 sm:w-4 sm:h-4" />}
+                    {milestone.icon === "book" && <BookOpen className="w-3 h-3 sm:w-4 sm:h-4" />}
+                    {milestone.icon === "waves" && <Waves className="w-3 h-3 sm:w-4 sm:h-4" />}
+                    {milestone.icon === "flag" && <Flag className="w-3 h-3 sm:w-4 sm:h-4" />}
                   </div>
                   <div
-                    className={`mt-1.5 px-3 py-1.5 rounded-2xl border text-center leading-tight shadow-xs whitespace-nowrap transition-colors ${
+                    className={`mt-1 sm:mt-1.5 px-1.5 py-0.5 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-2xl border text-center leading-tight shadow-xs whitespace-nowrap transition-colors ${
                       isReached
                         ? "bg-[#E8F0E3] border-[#BCC8AE]"
                         : "bg-[#FCFBF7]/95 border-[#E5DACB]"
                     }`}
                     title={`Target ${milestone.steps.toLocaleString("id-ID")} langkah • Estimasi ${milestone.title} terbakar`}
                   >
-                    <div className="text-[11px] font-heading font-extrabold text-[#2F3A2E] sensor-num">
+                    <div className="text-[9px] sm:text-[11px] font-heading font-extrabold text-[#2F3A2E] sensor-num">
                       {milestone.steps.toLocaleString("id-ID")}
                     </div>
-                    <div className="text-[10px] font-semibold text-[#5E675C]">
+                    <div className="text-[8px] sm:text-[10px] font-semibold text-[#5E675C]">
                       {milestone.title}
                     </div>
                   </div>
@@ -557,16 +532,32 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
               style={{ left: `${markerLeftPct}%`, top: `${markerTopPct}%` }}
               className="absolute -translate-x-1/2 -translate-y-[74%] z-20 transition-all duration-500 flex flex-col items-center"
             >
-              <div className="relative mb-2 px-3.5 py-1 rounded-full bg-[#243B2E] text-white text-[11px] font-bold shadow-md whitespace-nowrap">
+              <div
+                className={`relative mb-1 sm:mb-2 px-2 py-0.5 sm:px-3.5 sm:py-1 rounded-full bg-[#243B2E] text-white text-[9px] sm:text-[11px] font-bold shadow-md whitespace-nowrap ${
+                  markerLeftPct < 15
+                    ? "translate-x-3 sm:translate-x-0"
+                    : markerLeftPct > 85
+                      ? "-translate-x-3 sm:translate-x-0"
+                      : ""
+                }`}
+              >
                 <span>
                   {totalSteps === 0
                     ? "Mulai di sini"
                     : `${totalSteps.toLocaleString("id-ID")} langkah`}
                 </span>
-                <span className="absolute left-1/2 -bottom-1 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-[#243B2E]" />
+                <span
+                  className={`absolute -bottom-1 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rotate-45 bg-[#243B2E] ${
+                    markerLeftPct < 15
+                      ? "left-[calc(50%-0.75rem)] sm:left-1/2"
+                      : markerLeftPct > 85
+                        ? "left-[calc(50%+0.75rem)] sm:left-1/2"
+                        : "left-1/2"
+                  }`}
+                />
               </div>
-              <div className="w-10 h-10 rounded-full bg-[#E3A845] border-[3px] border-[#FCFBF7] text-[#243B2E] flex items-center justify-center shadow-md">
-                <Footprints className="w-4 h-4" />
+              <div className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-full bg-[#E3A845] border-2 sm:border-[3px] border-[#FCFBF7] text-[#243B2E] flex items-center justify-center shadow-md">
+                <Footprints className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
           </div>

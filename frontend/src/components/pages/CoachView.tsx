@@ -713,7 +713,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
         fallbackReply = `Dengan beban aktif ${fallbackSnapshot.totalSks} SKS (${fallbackSnapshot.totalCourses} mata kuliah), strategi terbaik adalah memecah tugas menjadi sesi mikro 25 menit diikuti jeda aktif 2 menit agar beban kognitif tetap terkendali.`;
       } else if (lower.includes("peregangan") || lower.includes("mata lelah") || lower.includes("leher")) {
         fallbackReply =
-          "Mari lakukan 3 langkah cepat: (1) Aturan 20-20-20: tatap titik berjarak 6 meter selama 20 detik. (2) Tarik bahu ke atas lalu putar ke belakang 5 kali. (3) Buka tab VisionLab untuk memandu sesi jeda aktif peregangan 2 menit.";
+          "Mari lakukan 3 langkah cepat: (1) Aturan 20-20-20: tatap titik berjarak 6 meter selama 20 detik. (2) Tarik bahu ke atas lalu putar ke belakang 5 kali. (3) Buka menu Workstation & Jeda dan klik Active Break untuk memandu sesi peregangan 2 menit.";
       } else if (lower.includes("tidur") || lower.includes("lelah") || lower.includes("capek")) {
         fallbackReply = `Tidur terdeteksimu saat ini ${fallbackSnapshot.sleepHours} jam (${fallbackSnapshot.bedTime}–${fallbackSnapshot.wakeTime}). Redupkan layar 30 menit sebelum tidur dan lakukan teknik pernapasan 4-7-8 untuk memulihkan sistem saraf.`;
       }
@@ -765,7 +765,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
             LEFT COLUMN (3 Cards — Hidden automatically while chatting)
             -------------------------------------------------------- */}
         {!isChatting && (
-          <div className="lg:col-span-4 space-y-5">
+          <div className="order-2 lg:order-1 lg:col-span-4 space-y-5">
             {/* CARD 1: Cerita tubuhmu hari ini */}
             <div className="bg-white rounded-[1.75rem] p-6 shadow-xs border border-[#E8DDCF] space-y-5">
               <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E]">
@@ -901,7 +901,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
             CHAT PANEL (8 cols default, full 12 cols flush-left when chatting)
             -------------------------------------------------------- */}
         <div
-          className={`${isChatting ? "lg:col-span-12" : "lg:col-span-8"
+          className={`order-1 lg:order-2 ${isChatting ? "lg:col-span-12" : "lg:col-span-8"
             } w-full bg-white rounded-[1.75rem] shadow-xs border border-[#E8DDCF] overflow-hidden flex flex-col transition-all duration-300`}
         >
           {/* Header Chat Panel (Full Width dari ujung kiri sampai kanan) */}
@@ -1252,12 +1252,12 @@ export const CoachView: React.FC<CoachViewProps> = ({
                                             : "Yuk ikuti arahan AI Coach sambil nyalakan pedometer!"
                                           : actionRoute.target === "vision"
                                             ? actionRoute.presetStretch === "NECK_LATERAL_STRETCH"
-                                              ? "Yuk lakukan Peregangan Leher Samping di VisionLab! Gerakannya sudah kupilihkan untukmu."
+                                              ? "Yuk lakukan Peregangan Leher Samping di Active Break! Gerakannya sudah kupilihkan untukmu."
                                               : actionRoute.presetStretch === "CHEST_OPENER_W_STRETCH"
-                                              ? "Yuk buka dada & bahu di VisionLab! Gerakannya sudah kupilihkan untukmu."
+                                              ? "Yuk buka dada & bahu di Active Break! Gerakannya sudah kupilihkan untukmu."
                                               : actionRoute.presetStretch === "SIDE_TRUNK_STRETCH"
-                                              ? "Yuk lakukan Peregangan Samping Tubuh di VisionLab! Sudah kupilihkan gerakannya."
-                                              : "Ayo kita Peregangan Tangan ke Atas di VisionLab! Ikuti gerakan di kamera ya."
+                                              ? "Yuk lakukan Peregangan Samping Tubuh di Active Break! Sudah kupilihkan gerakannya."
+                                              : "Ayo kita Peregangan Tangan ke Atas di Active Break! Ikuti gerakan di kamera ya."
                                             : "Yuk mulai sesi fokus & relaksasi! Aku temani di sini sampai waktunya jeda.";
 
                                       try {

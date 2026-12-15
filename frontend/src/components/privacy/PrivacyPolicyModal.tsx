@@ -14,7 +14,6 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { PRIVACY_POLICY_VERSION } from "@/utils/privacyConsent";
 import { CampusFlowMark } from "@/components/BrandLogo";
 
 export interface PrivacyPolicyModalProps {
@@ -101,9 +100,6 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               <CampusFlowMark className="w-6 h-6 text-[#FAF6F0] shrink-0" />
               <span className="font-heading font-extrabold text-sm sm:text-base tracking-tight">
                 CampusFlow
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[#E8EEDF] text-[10px] font-semibold shrink-0">
-                v{PRIVACY_POLICY_VERSION}
               </span>
             </div>
 
@@ -476,7 +472,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
                 </h2>
               </div>
               <p>
-                Kami dapat memperbarui Kebijakan Privasi ini sewaktu-waktu apabila terdapat penambahan fitur atau penyesuaian praktik pengelolaan data. Nomor versi kebijakan (saat ini <strong>v{PRIVACY_POLICY_VERSION}</strong>) akan diperbarui, dan apabila terdapat perubahan material, Anda akan diminta meninjau ulang persetujuan melalui modal onboarding.
+                Kami dapat memperbarui Kebijakan Privasi ini sewaktu-waktu apabila terdapat penambahan fitur atau penyesuaian praktik pengelolaan data. Apabila terdapat perubahan material, Anda akan diminta meninjau ulang persetujuan melalui modal onboarding.
               </p>
             </section>
 
@@ -514,7 +510,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
         {/* Clean Bottom Footer */}
         <footer className="px-5 sm:px-10 py-4 bg-[#FAF6F0] border-t border-[#E8DDCF] rounded-b-[1.75rem] sm:rounded-b-[2rem] flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
           <p className="text-[11px] text-[#636B60] text-center sm:text-left">
-            CampusFlow &bull; Kebijakan Privasi v{PRIVACY_POLICY_VERSION}
+            CampusFlow &bull; Kebijakan Privasi
           </p>
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
             <button

@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  CheckCircle2,
-  X,
   Play,
   Pause,
   RotateCcw,
@@ -18,8 +16,7 @@ import {
   Sparkles,
   Guitar,
 } from "lucide-react";
-import { VisionGuard } from "@/components/vision/VisionGuard";
-import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
+import { osScreenLock } from "@/utils/osScreenLock";
 import {
   soundscapePlayer,
   useSoundscapePlayer,
@@ -142,7 +139,6 @@ function saveFocusTimer(state: PersistedFocusTimer): void {
 }
 
 export const FocusView: React.FC = () => {
-  const osLock = useOsScreenLock();
   const initialTimerRef = useRef(loadSavedFocusTimer());
   // Focus Timer States (Persist lintas pindah halaman / refresh via wall-clock targetEndTimeMs)
   const [sessionDurationMins, setSessionDurationMins] = useState<number>(
@@ -157,22 +153,12 @@ export const FocusView: React.FC = () => {
   const targetEndTimeRef = useRef<number | null>(initialTimerRef.current.targetEndTimeMs);
   const sessionStartRef = useRef<Date | null>(initialTimerRef.current.startedAt);
 
-  useEffect(() => {
-    if (osLock.isLocked) {
-      setIsActiveBreakOpen(false);
-    }
-  }, [osLock.isLocked]);
-
   // Track start time when user starts timer
   useEffect(() => {
     if (isTimerRunning && !sessionStartRef.current) {
       sessionStartRef.current = new Date();
     }
   }, [isTimerRunning]);
-
-  // Active Break Incidental Modal State
-  const [isActiveBreakOpen, setIsActiveBreakOpen] = useState<boolean>(false);
-  const [activeBreakSuccess, setActiveBreakSuccess] = useState<boolean>(false);
 
   // 1. Task Checklist States (Synced with MySQL /api/v1/focus-tasks, localStorage cache as offline fallback)
   const [tasks, setTasks] = useState<FocusTask[]>(() => loadSavedFocusTasks());
@@ -859,78 +845,6 @@ export const FocusView: React.FC = () => {
           </div>
         </form>
       </div>
-
-      {/* ========================================================
-          8. ACTIVE BREAK 2-MINUTE ON-DEMAND MODAL
-          ======================================================== */}
-      {isActiveBreakOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-[#E8DDCF] space-y-4 max-h-[92vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-[#E8DDCF]">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center shrink-0">
-                  <Play className="w-5 h-5 fill-[#2F3A2E] ml-0.5" />
-                </div>
-                <div>
-                  <h3 className="font-heading font-extrabold text-base text-[#2F3A2E]">
-                    On-Demand Active Break (2 Menit)
-                  </h3>
-                  <p className="text-[11px] text-[#636B60]">
-                    Rentangkan tangan di atas kepala (Overhead Reach) atau beranjak berdiri selama 3 repetisi.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsActiveBreakOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] flex items-center justify-center transition-colors"
-                title="Tutup & Matikan Kamera"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Success Banner if Completed */}
-            {activeBreakSuccess && (
-              <div className="p-4 rounded-2xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center gap-3 animate-in zoom-in-95">
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <div className="text-xs font-bold">
-                  Selamat! Sesi Active Break Berhasil Terverifikasi (+10 Poin Pemulihan Ditambahkan). Kamera telah dinonaktifkan.
-                </div>
-              </div>
-            )}
-
-            {/* MediaPipe Active Break Pose Component (skip if global OS Lock VisionGuard is already mounted) */}
-            {!osLock.isLocked && (
-              <div className="space-y-3">
-                <VisionGuard
-                  autoStartCamera={true}
-                  onActiveBreakCompleted={() => {
-                    setActiveBreakSuccess(true);
-                    setTimeout(() => {
-                      setIsActiveBreakOpen(false);
-                      setActiveBreakSuccess(false);
-                    }, 2500);
-                  }}
-                />
-              </div>
-            )}
-
-            {/* Modal Footer Reassurance */}
-            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#636B60]">
-              <span>Kamera otomatis dimatikan setelah pose peregangan selesai.</span>
-              <button
-                type="button"
-                onClick={() => setIsActiveBreakOpen(false)}
-                className="px-4 py-2 rounded-xl bg-[#FAF6F0] hover:bg-[#FAF6F0] text-[#2F3A2E] font-bold text-xs transition-colors shrink-0"
-              >
-                Selesai / Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -28,6 +28,5 @@ export type TabKey =
   | "coach"
   | "history"
   | "settings"
-  | "vision-lab"
   | "profile";
 

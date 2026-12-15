@@ -11,7 +11,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  PRIVACY_POLICY_VERSION,
   createBasicOnlyConsent,
   createDefaultConsent,
   getNotificationPermissionState,
@@ -70,14 +69,19 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSaveCustom = () => {
+  const requireCoreConsent = (): boolean => {
     if (!coreAccepted) {
       setErrorMsg(
         "Persetujuan fungsi inti & Kebijakan Privasi diperlukan untuk menggunakan fitur utama CampusFlow."
       );
-      return;
+      return false;
     }
     setErrorMsg(null);
+    return true;
+  };
+
+  const handleSaveCustom = () => {
+    if (!requireCoreConsent()) return;
     onComplete(
       createDefaultConsent({
         coreAccepted: true,
@@ -90,7 +94,7 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
   };
 
   const handleBasicOnly = () => {
-    setErrorMsg(null);
+    if (!requireCoreConsent()) return;
     onComplete(createBasicOnlyConsent());
   };
 
@@ -140,9 +144,6 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
                 >
                   Persetujuan Privasi &amp; Izin Awal
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-[#CFD8C4] text-[#2F3A2E] text-[10px] font-bold">
-                  v{PRIVACY_POLICY_VERSION}
-                </span>
               </div>
               <p className="text-xs text-[#636B60] mt-1 leading-relaxed">
                 Pilih data &amp; sensor perangkat yang ingin Anda aktifkan. Semua fitur opsional dapat diubah kapan saja di Pengaturan.
@@ -165,7 +166,13 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-3.5 text-xs text-[#2F3A2E]">
           {/* Core Required Consent */}
-          <div className="rounded-2xl bg-white border border-[#BCC8AE] p-4 space-y-2">
+          <div
+            className={`rounded-2xl p-4 space-y-2 border transition-colors ${
+              coreAccepted
+                ? "bg-white border-[#BCC8AE]"
+                : "bg-amber-50/40 border-amber-400"
+            }`}
+          >
             <div className="flex items-start gap-3">
               <button
                 type="button"
@@ -339,7 +346,7 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
                 Catatan Khusus Izin Kamera (Zero Continuous Camera)
               </p>
               <p>
-                Izin kamera <strong>tidak</strong> diminta sekarang. Browser baru akan meminta izin kamera ketika Anda menekan tombol <strong>Active Break (2 Menit)</strong> di VisionLab atau Workstation, dan seluruh frame diproses 100% lokal di perangkat via MediaPipe.
+                Izin kamera <strong>tidak</strong> diminta sekarang. Browser baru akan meminta izin kamera ketika Anda menekan tombol <strong>Active Break (2 Menit)</strong> di Workstation &amp; Jeda, dan seluruh frame diproses 100% lokal di perangkat via MediaPipe.
               </p>
             </div>
           </div>
@@ -372,14 +379,24 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
           <button
             type="button"
             onClick={handleBasicOnly}
-            className="px-4 py-2.5 rounded-2xl bg-[#FAF6F0] hover:bg-[#EFE8DB] border border-[#E8DDCF] text-[#2F3A2E] text-xs font-bold transition-colors cursor-pointer"
+            aria-disabled={!coreAccepted}
+            className={`px-4 py-2.5 rounded-2xl border text-xs font-bold transition-colors ${
+              coreAccepted
+                ? "bg-[#FAF6F0] hover:bg-[#EFE8DB] border-[#E8DDCF] text-[#2F3A2E] cursor-pointer"
+                : "bg-[#F2F1EE] border-[#E5E2DC] text-[#8E958D] cursor-not-allowed opacity-70"
+            }`}
           >
             Hanya Fitur Dasar
           </button>
           <button
             type="button"
             onClick={handleSaveCustom}
-            className="px-5 py-2.5 rounded-2xl bg-[#2F3A2E] hover:bg-[#232C22] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+            aria-disabled={!coreAccepted}
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs ${
+              coreAccepted
+                ? "bg-[#2F3A2E] hover:bg-[#232C22] text-white cursor-pointer"
+                : "bg-[#D5D8D3] text-[#666D65] cursor-not-allowed"
+            }`}
           >
             <Check className="w-3.5 h-3.5 stroke-[3]" />
             <span>Simpan Preferensi &amp; Mulai</span>

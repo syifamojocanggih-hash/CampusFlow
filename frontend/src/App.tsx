@@ -16,7 +16,6 @@ import {
 } from "@/components/pages/CoachView";
 import { HistoryView } from "@/components/pages/HistoryView";
 import { SettingsView } from "@/components/pages/SettingsView";
-import { VisionLabView } from "@/components/pages/VisionLabView";
 import { ProfileView } from "@/components/pages/ProfileView";
 import { LandingPage } from "@/components/pages/LandingPage";
 import { MimiPetWidget } from "@/components/pet/MimiPetWidget";
@@ -62,7 +61,6 @@ export function App() {
       const validTabs: TabKey[] = [
         "dashboard",
         "focus",
-        "vision-lab",
         "activity",
         "checkin",
         "coach",
@@ -91,7 +89,6 @@ export function App() {
   const [visionPresetStretch, setVisionPresetStretch] = useState<ActiveBreakStretchType | undefined>(
     undefined
   );
-  const [visionAutoOpenBreak, setVisionAutoOpenBreak] = useState(false);
   const [visionLockToPreset, setVisionLockToPreset] = useState(false);
   const [isPanicReliefActive, setIsPanicReliefActive] = useState(false);
   const [user, setUser] = useState<UserProfileDTO | null>(() => {
@@ -154,7 +151,6 @@ export function App() {
       const validTabs: TabKey[] = [
         "dashboard",
         "focus",
-        "vision-lab",
         "activity",
         "checkin",
         "coach",
@@ -164,7 +160,8 @@ export function App() {
       ];
       if (validTabs.includes(data.tab as TabKey)) {
         setIsPanicReliefActive(false);
-        setVisionAutoOpenBreak(false);
+        setVisionPresetStretch(undefined);
+        setVisionLockToPreset(false);
         setActiveTab(data.tab as TabKey);
       }
     };
@@ -209,7 +206,6 @@ export function App() {
     resetCoachChatSession();
     setCoachActivityGuidance(null);
     setVisionPresetStretch(undefined);
-    setVisionAutoOpenBreak(false);
     setVisionLockToPreset(false);
     setUser(null);
     setIsLandingPage(true);
@@ -253,7 +249,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setIsPanicReliefActive(false);
-          setVisionAutoOpenBreak(false);
+          setVisionPresetStretch(undefined);
           setVisionLockToPreset(false);
           setActiveTab(tab);
         }}
@@ -360,7 +356,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setVisionAutoOpenBreak(false);
+                      setVisionPresetStretch(undefined);
                       setVisionLockToPreset(false);
                       void osScreenLock.triggerLock(
                         "Kunci Layar Istirahat Aktif (Level OS) — Wajib Peregangan"
@@ -376,13 +372,19 @@ export function App() {
             </div>
           </div>
 
-          {/* Global Full-Screen OS Lock Enforcer (mounted whenever locked outside VisionLabView) */}
-          {osLock.isLocked && activeTab !== "vision-lab" && (
+          {/* Global Full-Screen OS Lock Enforcer */}
+          {osLock.isLocked && (
             <VisionGuard
               autoStartCamera={true}
               forceBreakLock={true}
               isStrictOsLock={true}
               lockReason={osLock.reason}
+              initialStretch={visionPresetStretch}
+              lockToPreset={visionLockToPreset}
+              onActiveBreakCompleted={() => {
+                setVisionPresetStretch(undefined);
+                setVisionLockToPreset(false);
+              }}
             />
           )}
 
@@ -406,28 +408,17 @@ export function App() {
                 />
               )}
               {activeTab === "focus" && <FocusView />}
-              {activeTab === "vision-lab" && (
-                <VisionLabView
-                  initialStretch={visionPresetStretch}
-                  autoOpenBreak={visionAutoOpenBreak}
-                  lockToPreset={visionLockToPreset}
-                  onPresetBreakCompleted={() => {
-                    setVisionAutoOpenBreak(false);
-                    setVisionLockToPreset(false);
-                  }}
-                />
-              )}
               {activeTab === "activity" && <ActivityView defaultSubTab={activitySubTab} />}
               {activeTab === "checkin" && <ActivityView defaultSubTab="checkin" />}
               {activeTab === "coach" && (
                 <CoachView
                   onNavigateToFocus={() => {
-                    setVisionAutoOpenBreak(false);
+                    setVisionPresetStretch(undefined);
                     setVisionLockToPreset(false);
                     setActiveTab("focus");
                   }}
                   onNavigateToActivity={(subTab, guidance) => {
-                    setVisionAutoOpenBreak(false);
+                    setVisionPresetStretch(undefined);
                     setVisionLockToPreset(false);
                     setActivitySubTab(subTab ?? "pedometer");
                     setCoachActivityGuidance(guidance ?? null);
@@ -443,9 +434,11 @@ export function App() {
                   }}
                   onNavigateToVision={(presetStretch) => {
                     setVisionPresetStretch(presetStretch ?? "OVERHEAD_STRETCH");
-                    setVisionAutoOpenBreak(true);
                     setVisionLockToPreset(true);
-                    setActiveTab("vision-lab");
+                    setActiveTab("focus");
+                    void osScreenLock.triggerLock(
+                      "Arahan AI Coach — Sesi Active Break Peregangan Dimulai"
+                    );
                   }}
                   onStartPanicRelief={() => setIsPanicReliefActive(true)}
                 />
@@ -479,7 +472,6 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setIsPanicReliefActive(false);
-          setVisionAutoOpenBreak(false);
           setActiveTab(tab);
         }}
         userName={userName}

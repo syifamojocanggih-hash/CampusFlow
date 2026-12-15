@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PedometerCard } from "@/components/sensor/PedometerCard";
 import { CheckinView } from "@/components/pages/CheckinView";
 import { Footprints, ClipboardCheck, Check } from "lucide-react";
@@ -26,20 +26,74 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
     setSubTab(defaultSubTab);
   }, [defaultSubTab]);
 
-  useEffect(() => {
-    api
-      .getTriadDashboard(7)
-      .then((res) => {
-        if (Array.isArray(res.data?.history)) {
-          const dates = new Set<string>();
-          for (const item of res.data.history) {
-            if (item.logDate) dates.add(item.logDate.slice(0, 10));
-          }
-          setCompletedDates(dates);
+  const refreshWeeklyConsistency = useCallback(async () => {
+    const [triadRes, breaksRes, activitiesRes] = await Promise.all([
+      api.getTriadDashboard(7).catch(() => null),
+      api.getActiveBreakHistory(7).catch(() => null),
+      api.getPhysicalActivities(7).catch(() => null),
+    ]);
+
+    const dates = new Set<string>();
+    const todayIso = getLocalDateKey();
+
+    if (Array.isArray(triadRes?.data?.history)) {
+      for (const item of triadRes.data.history) {
+        if (item.logDate) dates.add(item.logDate.slice(0, 10));
+      }
+    }
+
+    const todayTriad = triadRes?.data?.today;
+    if (
+      todayTriad &&
+      (todayTriad.hasDailyCheckIn ||
+        (todayTriad.verifiedBreakCount ?? 0) > 0 ||
+        (todayTriad.totalMvpaMinutes ?? 0) > 0 ||
+        (todayTriad.todaySteps ?? 0) > 0)
+    ) {
+      dates.add(todayIso);
+    }
+
+    if (Array.isArray(breaksRes?.data?.items)) {
+      for (const item of breaksRes.data.items as Array<{
+        startTime?: string;
+        poseVerified?: boolean;
+      }>) {
+        if (item?.poseVerified && item?.startTime) {
+          dates.add(getLocalDateKey(new Date(item.startTime)));
         }
-      })
-      .catch(() => {});
-  }, [subTab]);
+      }
+    }
+
+    if (Array.isArray(activitiesRes?.data?.items)) {
+      for (const item of activitiesRes.data.items as Array<{ activityDate?: string }>) {
+        if (item?.activityDate) {
+          dates.add(String(item.activityDate).slice(0, 10));
+        }
+      }
+    }
+
+    setCompletedDates(dates);
+  }, []);
+
+  useEffect(() => {
+    void refreshWeeklyConsistency();
+  }, [subTab, refreshWeeklyConsistency]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      void refreshWeeklyConsistency();
+    };
+    window.addEventListener("campusflow:active-break-completed", handleSync);
+    window.addEventListener("campusflow:activity-logged", handleSync);
+    window.addEventListener("campusflow:wellbeing-submitted", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      window.removeEventListener("campusflow:active-break-completed", handleSync);
+      window.removeEventListener("campusflow:activity-logged", handleSync);
+      window.removeEventListener("campusflow:wellbeing-submitted", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [refreshWeeklyConsistency]);
 
   // Hitung 7 hari pekan berjalan (Senin–Minggu) secara dinamis berdasarkan zona waktu user
   const weekDays = useMemo(() => {
@@ -86,8 +140,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         </div>
 
         {/* Right Connected 7-Day Timeline Stepper */}
-        <div className="flex-1 w-full overflow-x-auto pb-1 md:pb-0">
-          <div className="flex items-start justify-between min-w-[440px]">
+        <div className="flex-1 w-full pt-2 pb-1">
+          <div className="grid grid-cols-7 w-full items-start">
             {weekDays.map((item, idx) => {
               const prevCompleted = idx > 0 && weekDays[idx - 1].isCompleted;
               const nextCompleted = idx < weekDays.length - 1 && weekDays[idx + 1].isCompleted;
@@ -95,12 +149,12 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
               const rightLineActive = item.isCompleted && nextCompleted;
 
               return (
-                <div key={item.iso} className="relative flex-1 flex flex-col items-center">
+                <div key={item.iso} className="relative flex flex-col items-center min-w-0">
                   {/* Left Connector Line */}
                   {idx > 0 && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-5 sm:top-[22px] right-1/2 w-1/2 h-[3px] -translate-y-1/2 transition-colors ${
+                      className={`absolute top-4 sm:top-[22px] right-1/2 w-1/2 h-[2.5px] sm:h-[3px] -translate-y-1/2 transition-colors ${
                         leftLineActive ? "bg-[#3D7A4D]" : "bg-[#E6E6E1]"
                       }`}
                     />
@@ -110,7 +164,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
                   {idx < weekDays.length - 1 && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-5 sm:top-[22px] left-1/2 w-1/2 h-[3px] -translate-y-1/2 transition-colors ${
+                      className={`absolute top-4 sm:top-[22px] left-1/2 w-1/2 h-[2.5px] sm:h-[3px] -translate-y-1/2 transition-colors ${
                         rightLineActive ? "bg-[#3D7A4D]" : "bg-[#E6E6E1]"
                       }`}
                     />
@@ -118,24 +172,24 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
 
                   {/* Day Circle Node */}
                   <div
-                    className={`relative z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all ${
+                    className={`relative z-10 w-8 h-8 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all ${
                       item.isCompleted
                         ? item.isToday
-                          ? "bg-[#3D7A4D] text-white ring-[5px] ring-[#CFE2CE]"
+                          ? "bg-[#3D7A4D] text-white ring-[3px] sm:ring-[5px] ring-[#CFE2CE]"
                           : "bg-[#3D7A4D] text-white"
                         : item.isToday
-                        ? "bg-white border-2 border-[#A7BEA4] ring-[4px] ring-[#E8EFE6]"
+                        ? "bg-white border-2 border-[#A7BEA4] ring-[3px] sm:ring-[4px] ring-[#E8EFE6]"
                         : "bg-white border-2 border-[#E2E2DC]"
                     }`}
                   >
                     {item.isCompleted && (
-                      <Check className="w-4 h-4 sm:w-[18px] sm:h-[18px] stroke-[2.75]" />
+                      <Check className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] stroke-[2.75]" />
                     )}
                   </div>
 
                   {/* Day + Date Label */}
                   <span
-                    className={`mt-2.5 text-[11px] sm:text-xs whitespace-nowrap transition-colors ${
+                    className={`mt-2 sm:mt-2.5 text-[10px] sm:text-xs whitespace-nowrap transition-colors ${
                       item.isToday
                         ? "font-extrabold text-[#1D3127]"
                         : "font-medium text-[#636B60]"

@@ -244,7 +244,7 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
                     Evaluasi Tingkat Stres
                   </h3>
                   <p className="text-[11px] text-[#636B60] mt-0.5">
-                    24 jam terakhir &bull; 1 = tidak pernah, 5 = sangat sering
+                    24 jam terakhir
                   </p>
                 </div>
               </div>

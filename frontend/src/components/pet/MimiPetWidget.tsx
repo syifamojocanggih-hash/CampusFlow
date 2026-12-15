@@ -3,9 +3,9 @@ import {
   X,
   Flame,
   Snowflake,
-  GripHorizontal,
   Pencil,
   Check,
+  RotateCcw,
 } from "lucide-react";
 import {
   getLocalDateKey,
@@ -136,6 +136,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
   // 2. UI View State
   const [isOpen, setIsOpen] = useState(false);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
   const [showTooltip, setShowTooltip] = useState(true);
   const [isWalking, setIsWalking] = useState(false);
   const [guidanceBubbleText, setGuidanceBubbleText] = useState<string | null>(null);
@@ -274,12 +275,14 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
       // Fallback: Individual service calls if any mission is still not detected
       const breaksPromise = !isBreakComplete ? api.getTodayActiveBreaks().catch(() => null) : null;
+      const breakHistoryPromise = api.getActiveBreakHistory(7).catch(() => null);
       const wellbeingPromise = !isCheckinComplete ? api.getTodayWellbeing().catch(() => null) : null;
-      const activitiesPromise = !isMovementComplete ? api.getPhysicalActivities(7).catch(() => null) : null;
+      const activitiesPromise = api.getPhysicalActivities(7).catch(() => null);
       const triadPromise = api.getTriadDashboard(7).catch(() => null);
 
-      const [breaksRes, wellbeingRes, activitiesRes, triadRes] = await Promise.all([
+      const [breaksRes, breakHistoryRes, wellbeingRes, activitiesRes, triadRes] = await Promise.all([
         breaksPromise,
+        breakHistoryPromise,
         wellbeingPromise,
         activitiesPromise,
         triadPromise,
@@ -344,14 +347,34 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       // - Untuk akun baru / hari biasa, ikuti backendStreak (termasuk 0 agar tidak bocor dari akun lain)
       // - Jika hari ini user sudah menuntaskan 3/3 misi secara manual (streakBoostDate === todayIso),
       //   pertahankan nilai tertinggi agar bonus +1 hari ini tidak di-overwrite turun oleh polling 15 detik.
-      // Update 7-day completed history dates
+      // Update 7-day completed history dates (mencakup check-in, Active Break terverifikasi, & aktivitas fisik)
       const historyDates = new Set<string>();
       if (Array.isArray(triadRes?.data?.history)) {
         for (const h of triadRes.data.history) {
           if (h.logDate) historyDates.add(h.logDate.slice(0, 10));
         }
-        setCompletedHistoryDates(historyDates);
       }
+      if (Array.isArray(breakHistoryRes?.data?.items)) {
+        for (const br of breakHistoryRes.data.items as Array<{
+          startTime?: string;
+          poseVerified?: boolean;
+        }>) {
+          if (br?.poseVerified && br?.startTime) {
+            historyDates.add(getLocalDateKey(new Date(br.startTime)));
+          }
+        }
+      }
+      if (Array.isArray(activitiesRes?.data?.items)) {
+        for (const act of activitiesRes.data.items as Array<{ activityDate?: string }>) {
+          if (act?.activityDate) {
+            historyDates.add(String(act.activityDate).slice(0, 10));
+          }
+        }
+      }
+      if (hasAnyBackendActivityToday || isBreakComplete || isCheckinComplete || isMovementComplete) {
+        historyDates.add(todayIso);
+      }
+      setCompletedHistoryDates(historyDates);
 
       const countedTodayInBackend =
         hasAnyBackendActivityToday ||
@@ -476,11 +499,18 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
     };
   }, [syncWithBackend]);
 
-  // Re-sync whenever the pet modal is opened
+  // Re-sync whenever the pet modal is opened & allow Escape to close
   useEffect(() => {
-    if (isOpen) {
-      void syncWithBackend();
-    }
+    if (!isOpen) return;
+    void syncWithBackend();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsResetConfirmOpen(false);
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, syncWithBackend]);
 
   // Compute stage
@@ -620,24 +650,6 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
     }
   };
 
-  // Demo Controls
-  const handleSimulateNextDay = () => {
-    if (isAllQuestsDone) {
-      setNote("Hari baru! Ayo jaga streak-nya.");
-    } else if (streak > 0) {
-      if (freeze > 0) {
-        setFreeze((f) => f - 1);
-        setNote("Streak Freeze terpakai untuk melindungi streak! Besok jangan bolong ya.");
-      } else {
-        setStreak(0);
-        setIsBroken(true);
-        setNote(`Streak terputus. ${petName} kembali jadi biji, tapi jangan patah semangat!`);
-      }
-    }
-    setQuestsDone([false, false, false]);
-    setStreakBoostDate(null);
-  };
-
   const handleResetPet = () => {
     setStreak(0);
     setQuestsDone([false, false, false]);
@@ -646,22 +658,6 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
     setIsBroken(false);
     setNote(`${petName} kembali tertidur sebagai biji kecil. Ayo mulai streak baru!`);
     setMood(null);
-  };
-
-  const handleJumpNextLevel = () => {
-    const curStage = getStageIndex(streak);
-    const nextStart = STAGE_STARTS[curStage + 1];
-    if (!nextStart) {
-      setNote(`${petName} sudah di tingkat tertinggi Legenda!`);
-      return;
-    }
-    setStreak(nextStart);
-    setQuestsDone([false, false, false]);
-    setIsBroken(false);
-    setNote(`${petName} berhasil berevolusi menjadi ${STAGE_NAMES[curStage + 1]}!`);
-    triggerParticles(["♥", "✦", "👑"], 12);
-    setAnimClass("animate-mimi-lvl");
-    setTimeout(() => setAnimClass(""), 1100);
   };
 
   // 4. Pointer Events for Smooth Dragging
@@ -863,8 +859,17 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           2. EXPANDED MIMI PET HUB MODAL (Dialog Penuh Interaktif)
           ======================================================== */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-xl bg-white border-2 border-[#4A3B2C] rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200">
+        <div
+          onClick={() => {
+            setIsResetConfirmOpen(false);
+            setIsOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl bg-white border-2 border-[#4A3B2C] rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+          >
             {/* Top Modal Header */}
             <div className="px-6 py-4 border-b border-[#E8DDCF] flex items-center justify-between bg-white shrink-0 gap-3">
               <div className="flex items-center gap-2.5 flex-1 min-w-0">
@@ -930,15 +935,66 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
                 )}
               </div>
 
-              {/* Close Button */}
-              <button
-                onClick={() => setIsOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] flex items-center justify-center transition-colors focus:outline-none shrink-0"
-                title="Tutup & Minimalkan ke Mascot Mengambang"
-              >
-                <X className="w-4 h-4 stroke-[2.5]" />
-              </button>
+              {/* Top Right Actions: Reset Icon & Close */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsResetConfirmOpen((prev) => !prev)}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors focus:outline-none cursor-pointer ${
+                    isResetConfirmOpen
+                      ? "bg-rose-100 text-rose-700 border border-rose-200"
+                      : "bg-[#FAF6F0] hover:bg-rose-50 text-[#636B60] hover:text-rose-600"
+                  }`}
+                  title="Reset Pet"
+                  aria-label="Reset Pet"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsResetConfirmOpen(false);
+                    setIsOpen(false);
+                  }}
+                  className="w-8 h-8 rounded-full bg-[#FAF6F0] hover:bg-[#CFD8C4] text-[#2F3A2E] flex items-center justify-center transition-colors focus:outline-none cursor-pointer"
+                  title="Tutup & Minimalkan ke Mascot Mengambang"
+                >
+                  <X className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
             </div>
+
+            {isResetConfirmOpen && (
+              <div className="px-6 py-3.5 bg-rose-50/90 border-b border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-extrabold text-rose-900">
+                    Apakah Anda ingin mereset pet Anda?
+                  </p>
+                  <p className="text-[11px] text-rose-700">
+                    Streak, misi hari ini, dan progres pet akan dimulai ulang dari awal.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsResetConfirmOpen(false)}
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#FAF6F0] text-[#2F3A2E] border border-[#E8DDCF] text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleResetPet();
+                      setIsResetConfirmOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Ya, Reset Pet
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Scrollable Body Content */}
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
@@ -1109,49 +1165,10 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
                       })}
                     </div>
                   </div>
-
-                  {/* Demo Simulation Controls */}
-                  <div className="p-3.5 bg-[#FAF6F0] rounded-2xl border border-[#E8DDCF] space-y-2 text-xs">
-                    <div className="text-[11px] font-bold text-[#636B60]">
-                      <span>Simulasi &amp; Kustomisasi Pet:</span>
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        onClick={handleStartEditing}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#CFD8C4] text-[#2F3A2E] font-bold text-xs border border-[#E8DDCF] transition-colors flex items-center gap-1"
-                        title="Ganti nama panggilan pet"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Ganti Nama</span>
-                      </button>
-                      <button
-                        onClick={handleSimulateNextDay}
-                        className="px-3 py-1.5 rounded-xl bg-[#E8DDCF] hover:bg-[#CFD8C4] active:bg-[#CFD8C4] text-[#2F3A2E] font-bold text-xs border border-[#E8DDCF] transition-colors"
-                      >
-                        Simulasi Besok
-                      </button>
-                      <button
-                        onClick={handleJumpNextLevel}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#CFD8C4] text-[#2F3A2E] font-bold text-xs border border-[#E8DDCF] transition-colors"
-                      >
-                        Loncat Level Berikutnya
-                      </button>
-                      <button
-                        onClick={handleResetPet}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-600 font-bold text-xs border border-[#E8DDCF] transition-colors ml-auto"
-                      >
-                        Mulai Ulang
-                      </button>
-                    </div>
-                  </div>
             </div>
 
-            {/* Bottom Modal Footer with Drag Tip */}
-            <div className="px-6 py-3 border-t border-[#E8DDCF] bg-[#FAF6F0] flex items-center justify-between text-xs text-[#636B60] shrink-0">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium">
-                <GripHorizontal className="w-3.5 h-3.5" />
-                <span>{petName} mengambang &bull; Geser ke posisi mana pun di layar</span>
-              </span>
+            {/* Bottom Modal Footer */}
+            <div className="px-6 py-3 border-t border-[#E8DDCF] bg-[#FAF6F0] flex items-center justify-end text-xs text-[#636B60] shrink-0">
               <button
                 onClick={() => setIsOpen(false)}
                 className="px-4 py-1.5 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] font-bold text-xs transition-colors"
