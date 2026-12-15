@@ -384,23 +384,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-3 rounded-xl bg-[#365338] hover:bg-[#2B432D] text-white font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  className={`w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${
+                    acceptedPolicy
+                      ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                      : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
+                  }`}
                 >
                   <span>{isLoading ? "Memproses Masuk..." : "Masuk ke Dashboard"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
-
-                <p className="text-[11px] text-center text-[#636B60] leading-relaxed">
-                  Dengan masuk, Anda menyetujui{" "}
-                  <button
-                    type="button"
-                    onClick={() => setShowPrivacyModal(true)}
-                    className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
-                  >
-                    Kebijakan Privasi CampusFlow
-                  </button>
-                  . Kamera default OFF &amp; PDF diproses sementara di RAM.
-                </p>
 
                 {/* Divider "atau" */}
                 <div className="relative flex items-center justify-center py-1">
@@ -416,9 +408,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   onClick={handleDemoLogin}
                   disabled={isLoading}
-                  className="w-full py-3 px-4 rounded-xl bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] text-xs sm:text-[13px] font-bold transition-colors border border-[#EBD89B] flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  className={`w-full py-3 px-4 rounded-xl text-xs sm:text-[13px] font-bold transition-colors border flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 ${
+                    acceptedPolicy
+                      ? "bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] border-[#EBD89B] cursor-pointer"
+                      : "bg-[#E7E9E5] hover:bg-[#DCDFE0] text-[#666D65] border-[#D5D8D3] cursor-not-allowed"
+                  }`}
                 >
-                  <Zap className="w-4 h-4 text-[#D97706] fill-[#D97706]" />
+                  <Zap
+                    className={`w-4 h-4 ${
+                      acceptedPolicy ? "text-[#D97706] fill-[#D97706]" : "text-[#8C948A] fill-[#8C948A]"
+                    }`}
+                  />
                   <span>Masuk Cepat (Akun Demo Mahasiswa)</span>
                 </button>
 
@@ -525,23 +525,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full mt-1 py-3 rounded-xl bg-[#365338] hover:bg-[#2B432D] text-white font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  className={`w-full mt-1 py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${
+                    acceptedPolicy
+                      ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                      : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
+                  }`}
                 >
                   <span>{isLoading ? "Mendaftarkan Akun..." : "Daftar Akun Baru"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
-
-                <p className="text-[11px] text-center text-[#636B60] leading-relaxed">
-                  Dengan mendaftar, Anda memahami &amp; menyetujui{" "}
-                  <button
-                    type="button"
-                    onClick={() => setShowPrivacyModal(true)}
-                    className="font-bold text-[#293E2D] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
-                  >
-                    Kebijakan Privasi CampusFlow
-                  </button>
-                  . Data dapat dihapus penuh kapan saja di Pengaturan.
-                </p>
 
                 <p className="text-xs text-center text-[#636B60] pt-1">
                   Sudah memiliki akun mahasiswa?{" "}

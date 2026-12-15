@@ -10,7 +10,7 @@ describe("PrivacyPolicyModal", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders transparent CampusFlow privacy guarantees and callbacks accurately", () => {
+  it("renders editorial hero, interactive table of contents, and privacy guarantees", () => {
     const onClose = vi.fn();
     const onAccept = vi.fn();
 
@@ -23,13 +23,24 @@ describe("PrivacyPolicyModal", () => {
     );
 
     expect(
-      screen.getByText(/Kebijakan Privasi & Transparansi Data CampusFlow/i)
-    ).toBeTruthy();
-    expect(screen.getByText(/Tanpa screenshot/i)).toBeTruthy();
-    expect(screen.getByText(/MediaPipe WebGL\/WASM/i)).toBeTruthy();
-    expect(screen.getByText(/DELETE \/api\/v1\/users\/me\/data/i)).toBeTruthy();
+      screen.getByRole("heading", { level: 1, name: /Kebijakan Privasi/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: /Daftar Isi Kebijakan Privasi/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Tanpa screenshot/i)).toBeInTheDocument();
+    expect(screen.getByText(/MediaPipe WebGL\/WASM/i)).toBeInTheDocument();
+    expect(screen.getByText(/DELETE \/api\/v1\/users\/me\/data/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Saya Mengerti & Setuju/i }));
+    // Clicking a TOC item highlights it with active dark style
+    const cameraTocBtn = screen.getByRole("button", { name: /Kamera & Sensor/i });
+    fireEvent.click(cameraTocBtn);
+    expect(cameraTocBtn.className).toContain("bg-[#2F3A2E]");
+
+    const acceptButtons = screen.getAllByRole("button", {
+      name: /Saya Mengerti & Setuju/i,
+    });
+    fireEvent.click(acceptButtons[0]);
     expect(onAccept).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: /Tutup Kebijakan Privasi/i }));
