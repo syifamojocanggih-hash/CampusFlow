@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
       isHttps ? basicSsl() : null,
       VitePWA({
         registerType: "autoUpdate",
-        includeAssets: ["favicon.svg", "robots.txt", "models/*.task"],
+        includeAssets: ["favicon.svg", "robots.txt", "sw-push.js", "models/*.task"],
         manifest: {
           name: "CampusFlow — Active Wellbeing PWA",
           short_name: "CampusFlow",
@@ -44,6 +44,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          importScripts: ["/sw-push.js"],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // 15 MiB to allow offline WASM and MediaPipe models
           runtimeCaching: [
             {

@@ -13,9 +13,17 @@ export function ensureVapidConfigured(): boolean {
   return true;
 }
 
+export interface InterventionPushPayload {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  actionTab?: string | null;
+}
+
 export async function sendInterventionPush(
   subscription: webpush.PushSubscription,
-  payload: { title: string; body: string; url?: string }
+  payload: InterventionPushPayload
 ): Promise<{ sent: boolean; expired?: boolean; reason?: string }> {
   if (!ensureVapidConfigured()) {
     return {
@@ -24,13 +32,18 @@ export async function sendInterventionPush(
     };
   }
 
+  const targetUrl =
+    payload.url ?? (payload.actionTab ? `/?tab=${encodeURIComponent(payload.actionTab)}` : "/?tab=focus");
+
   try {
     await webpush.sendNotification(
       subscription,
       JSON.stringify({
         title: payload.title,
         body: payload.body,
-        url: payload.url ?? "/focus",
+        url: targetUrl,
+        actionTab: payload.actionTab ?? "focus",
+        tag: payload.tag ?? "campusflow-wellbeing",
       })
     );
     return { sent: true };

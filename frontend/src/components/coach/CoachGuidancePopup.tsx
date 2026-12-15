@@ -14,6 +14,7 @@ import {
 } from "@/utils/activityConversion";
 import { api } from "@/lib/api";
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
+import { showLocalBrowserNotification } from "@/utils/webPushClient";
 
 interface CoachGuidancePopupProps {
   guidance: CoachGuidancePayload | null;
@@ -286,12 +287,15 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
           notifiedStepRef.current !== activeIdx
         ) {
           notifiedStepRef.current = activeIdx;
-          try {
-            new Notification(`Pengingat Arahan AI • Langkah ${activeIdx + 1}/${totalSteps}`, {
+          void showLocalBrowserNotification(
+            `Pengingat Arahan AI • Langkah ${activeIdx + 1}/${totalSteps}`,
+            {
               body: cleanCurrent.slice(0, 140),
               tag: "campusflow-coach-guidance",
-            });
-          } catch {}
+              url: "/?tab=activity",
+              actionTab: "activity",
+            }
+          );
         }
       } else if (!document.title.startsWith("[TERKUNCI]")) {
         document.title = "CampusFlow — Active Wellbeing PWA";

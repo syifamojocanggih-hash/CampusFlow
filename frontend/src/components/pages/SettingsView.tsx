@@ -17,11 +17,11 @@ import {
   createDefaultConsent,
   getNotificationPermissionState,
   privacyConsentManager,
-  requestBrowserNotificationPermission,
   requestMotionSensorPermission,
   usePrivacyConsent,
   type BrowserPermissionState,
 } from "@/utils/privacyConsent";
+import { subscribeWebPush, unsubscribeWebPush } from "@/utils/webPushClient";
 import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 
 interface SettingsViewProps {
@@ -47,6 +47,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     getNotificationPermissionState()
   );
   const [motionFeedback, setMotionFeedback] = useState<string | null>(null);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const [isTestingPush, setIsTestingPush] = useState(false);
   const [isDeletingData, setIsDeletingData] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState<string | null>(null);
 
@@ -79,11 +81,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleRequestNotifications = async () => {
-    const status = await requestBrowserNotificationPermission();
-    setNotifPermission(status);
+    setPushFeedback(null);
+    const subRes = await subscribeWebPush({ requestPermission: true });
+    const permission = getNotificationPermissionState();
+    setNotifPermission(permission);
+    setPushFeedback(subRes.message);
     await updateConsentField({
-      pushNotificationsEnabled: status === "granted",
+      pushNotificationsEnabled: subRes.ok || permission === "granted",
     });
+  };
+
+  const handleTogglePushNotifications = async () => {
+    const nextEnabled = !consent.pushNotificationsEnabled;
+    setPushFeedback(null);
+    await updateConsentField({ pushNotificationsEnabled: nextEnabled });
+    if (nextEnabled) {
+      const subRes = await subscribeWebPush({ requestPermission: true });
+      setNotifPermission(getNotificationPermissionState());
+      setPushFeedback(subRes.message);
+    } else {
+      await unsubscribeWebPush();
+      setPushFeedback("Langganan Web Push dihentikan untuk perangkat ini.");
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    setIsTestingPush(true);
+    setPushFeedback(null);
+    try {
+      const subRes = await subscribeWebPush({ requestPermission: true });
+      setNotifPermission(getNotificationPermissionState());
+      if (!subRes.ok) {
+        setPushFeedback(subRes.message);
+        return;
+      }
+      const res = await api.sendTestNotification();
+      if (res.sent) {
+        setPushFeedback("Notifikasi tes berhasil dikirim! Cek panel notifikasi perangkat Anda.");
+      } else {
+        setPushFeedback(res.reason || "Gagal mengirim tes notifikasi.");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal mengirim tes notifikasi ke perangkat.";
+      setPushFeedback(msg);
+    } finally {
+      setIsTestingPush(false);
+    }
   };
 
   const handleRequestMotionSensor = async () => {
@@ -344,11 +387,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               role="switch"
               aria-checked={consent.pushNotificationsEnabled}
               aria-label="Toggle Izin Notifikasi Web Push"
-              onClick={() =>
-                void updateConsentField({
-                  pushNotificationsEnabled: !consent.pushNotificationsEnabled,
-                })
-              }
+              onClick={() => void handleTogglePushNotifications()}
               className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors shrink-0 cursor-pointer ${
                 consent.pushNotificationsEnabled
                   ? "bg-[#2F3A2E] justify-end"
@@ -364,8 +403,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onClick={() => void handleRequestNotifications()}
               className="px-3 py-1.5 rounded-full bg-white hover:bg-[#CFD8C4] border border-[#E8DDCF] text-[11px] font-bold text-[#2F3A2E] transition-colors cursor-pointer"
             >
-              Minta Izin Notifikasi Browser
+              Minta Izin &amp; Daftarkan Perangkat
             </button>
+            <button
+              type="button"
+              disabled={isTestingPush}
+              onClick={() => void handleSendTestPush()}
+              className="px-3 py-1.5 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] disabled:opacity-60 border border-[#BCC8AE] text-[11px] font-bold text-[#2F3A2E] transition-colors cursor-pointer"
+            >
+              {isTestingPush ? "Mengirim Tes..." : "Kirim Tes Notifikasi ke Perangkat"}
+            </button>
+            {pushFeedback && (
+              <span className="text-[11px] font-semibold text-[#2F3A2E] w-full">{pushFeedback}</span>
+            )}
           </div>
         </div>
 

@@ -20,6 +20,7 @@ import {
   type BrowserPermissionState,
   type PrivacyConsentPreferences,
 } from "@/utils/privacyConsent";
+import { subscribeWebPush } from "@/utils/webPushClient";
 
 export interface InitialConsentModalProps {
   isOpen: boolean;
@@ -98,6 +99,7 @@ export const InitialConsentModal: React.FC<InitialConsentModalProps> = ({
     setNotifStatus(result);
     if (result === "granted") {
       setPushEnabled(true);
+      void subscribeWebPush({ requestPermission: false });
     } else if (result === "denied") {
       setPushEnabled(false);
     }

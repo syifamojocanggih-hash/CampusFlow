@@ -970,9 +970,15 @@ class ApiClient {
     });
   }
 
-  async sendTestNotification(): Promise<void> {
-    if (USE_MOCK) return;
-    await this.request("/notifications/test", { method: "POST" });
+  async sendTestNotification(): Promise<{ sent: boolean; expired?: boolean; reason?: string }> {
+    if (USE_MOCK) {
+      return { sent: false, reason: "Mode offline/mock aktif." };
+    }
+    const res = await this.request<{ data: { sent: boolean; expired?: boolean; reason?: string } }>(
+      "/notifications/test",
+      { method: "POST" }
+    );
+    return res.data;
   }
 
   async deleteMyData(): Promise<void> {

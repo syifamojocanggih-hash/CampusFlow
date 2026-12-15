@@ -383,25 +383,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
               </div>
             </div>
 
-            {/* Feature Pills / Quick Entry */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 text-[11px] font-bold text-[#2F3A2E]">
+            {/* Feature Pills / Quick Entry (1 Baris Desktop & Mobile) */}
+            <div className="flex flex-nowrap items-center gap-1.5 xl:gap-2 pt-2 text-[10px] xl:text-[11px] font-bold text-[#2F3A2E] w-full">
               <button
                 onClick={() => scrollToSection("about")}
-                className="px-3.5 py-2 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1.5 shadow-xs cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-2 sm:px-2.5 xl:px-3 py-1.5 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1 xl:gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Eye className="w-3.5 h-3.5" /> Zero Continuous Camera
+                <Eye className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
+                <span className="sm:hidden">Zero Camera</span>
+                <span className="hidden sm:inline">Zero Continuous Camera</span>
               </button>
               <button
                 onClick={() => scrollToSection("courses")}
-                className="px-3.5 py-2 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1.5 shadow-xs cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-2 sm:px-2.5 xl:px-3 py-1.5 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1 xl:gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
               >
-                <BookOpen className="w-3.5 h-3.5" /> Strava Akademik (KRS)
+                <BookOpen className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
+                <span className="sm:hidden">Strava KRS</span>
+                <span className="hidden sm:inline">Strava Akademik (KRS)</span>
               </button>
               <button
                 onClick={() => scrollToSection("courses")}
-                className="px-3.5 py-2 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1.5 shadow-xs cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-2 sm:px-2.5 xl:px-3 py-1.5 rounded-full bg-[#CFD8C4] hover:bg-[#BCC8AE] active:bg-[#BCC8AE] text-[#2F3A2E] border border-[#BCC8AE] transition-colors active:scale-95 flex items-center gap-1 xl:gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Bot className="w-3.5 h-3.5" /> Wellbeing AI Coach
+                <Bot className="w-3 h-3 xl:w-3.5 xl:h-3.5 shrink-0" />
+                <span className="sm:hidden">AI Coach</span>
+                <span className="hidden sm:inline">Wellbeing AI Coach</span>
               </button>
             </div>
           </div>

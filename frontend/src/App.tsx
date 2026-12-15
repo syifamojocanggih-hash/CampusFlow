@@ -31,6 +31,11 @@ import {
   privacyConsentManager,
   usePrivacyConsent,
 } from "@/utils/privacyConsent";
+import {
+  subscribeWebPush,
+  syncExistingWebPushIfConsented,
+  unsubscribeWebPush,
+} from "@/utils/webPushClient";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
 import { api } from "@/lib/api";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
@@ -49,7 +54,28 @@ export function App() {
     const existingToken = api.getToken();
     return !existingToken || existingToken.startsWith("mock-jwt-");
   });
-  const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      const validTabs: TabKey[] = [
+        "dashboard",
+        "focus",
+        "vision-lab",
+        "activity",
+        "checkin",
+        "coach",
+        "history",
+        "settings",
+        "profile",
+      ];
+      if (tabParam && validTabs.includes(tabParam as TabKey)) {
+        return tabParam as TabKey;
+      }
+    } catch {
+      // Abaikan error URLSearchParams
+    }
+    return "dashboard";
+  });
   const [activitySubTab, setActivitySubTab] = useState<"pedometer" | "checkin">("pedometer");
   const [coachActivityGuidance, setCoachActivityGuidance] = useState<CoachGuidancePayload | null>(
     () => {
@@ -110,6 +136,39 @@ export function App() {
     autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
     privacyConsentManager.setActiveUser(isLandingPage ? null : user);
   }, [isLandingPage, user]);
+
+  useEffect(() => {
+    if (isLandingPage || !user?.id || !privacyConsent?.pushNotificationsEnabled) return;
+    void syncExistingWebPushIfConsented();
+  }, [isLandingPage, user?.id, privacyConsent?.pushNotificationsEnabled]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; tab?: string } | undefined;
+      if (data?.type !== "CAMPUSFLOW_OPEN_TAB" || !data.tab) return;
+      const validTabs: TabKey[] = [
+        "dashboard",
+        "focus",
+        "vision-lab",
+        "activity",
+        "checkin",
+        "coach",
+        "history",
+        "settings",
+        "profile",
+      ];
+      if (validTabs.includes(data.tab as TabKey)) {
+        setIsPanicReliefActive(false);
+        setVisionAutoOpenBreak(false);
+        setActiveTab(data.tab as TabKey);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -419,7 +478,13 @@ export function App() {
         onDismiss={() => setIsConsentEditorOpen(false)}
         onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
         onComplete={(prefs) => {
-          void privacyConsentManager.savePreferences(prefs);
+          void privacyConsentManager.savePreferences(prefs).then(() => {
+            if (prefs.pushNotificationsEnabled) {
+              void subscribeWebPush({ requestPermission: true });
+            } else {
+              void unsubscribeWebPush();
+            }
+          });
           setIsConsentEditorOpen(false);
         }}
       />
