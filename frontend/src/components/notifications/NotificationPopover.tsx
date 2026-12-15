@@ -207,7 +207,7 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
   return (
     <div
       ref={popoverRef}
-      className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border border-[#E8DDCF] overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[85vh]"
+      className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-12 z-50 w-auto sm:w-96 bg-white rounded-3xl shadow-2xl border border-[#E8DDCF] overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[82vh]"
     >
       {/* Popover Header */}
       <div className="px-4 py-3 border-b border-[#E8DDCF] bg-[#FAF6F0] flex items-center justify-between gap-2">
@@ -301,8 +301,9 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
               {/* Delete button */}
               <button
                 onClick={(e) => deleteNotification(notif.id, e)}
-                className="opacity-0 group-hover:opacity-100 text-[#636B60] hover:text-[#2F3A2E] p-1 rounded-md transition-opacity absolute top-2 right-2"
+                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-[#636B60] hover:text-[#2F3A2E] w-7 h-7 flex items-center justify-center rounded-md transition-opacity absolute top-1.5 right-1.5"
                 title="Hapus notifikasi ini"
+                aria-label="Hapus notifikasi ini"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

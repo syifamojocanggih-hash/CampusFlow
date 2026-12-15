@@ -583,7 +583,7 @@ export const FocusView: React.FC = () => {
       {/* ========================================================
           2. MAIN FOCUS WORKSTATION CARD
           ======================================================== */}
-      <div className="relative overflow-hidden rounded-[2rem] p-6 sm:p-8 border border-[#C9D6C0] bg-gradient-to-br from-[#DCE5D5] via-[#D6E1CE] to-[#CBD8C2] shadow-[0_10px_30px_-10px_rgba(47,58,46,0.12)] space-y-7">
+      <div className="relative overflow-hidden rounded-[2rem] p-4 sm:p-6 lg:p-8 border border-[#C9D6C0] bg-gradient-to-br from-[#DCE5D5] via-[#D6E1CE] to-[#CBD8C2] shadow-[0_10px_30px_-10px_rgba(47,58,46,0.12)] space-y-6 sm:space-y-7">
         {/* Decorative Soft Layered Waves (Bottom Background) */}
         <svg
           aria-hidden="true"
@@ -606,7 +606,7 @@ export const FocusView: React.FC = () => {
         {/* Upper Two-Column Hero Section: Circular Timer + Controls */}
         <div className="relative z-10 flex flex-col lg:flex-row items-center gap-7 lg:gap-10">
           {/* LEFT: Circular Countdown Progress Disc */}
-          <div className="relative w-64 h-64 sm:w-[272px] sm:h-[272px] shrink-0 rounded-full bg-[#FCFBF8] shadow-[0_14px_34px_-10px_rgba(47,58,46,0.16)] p-2 flex items-center justify-center">
+          <div className="relative w-56 h-56 sm:w-[272px] sm:h-[272px] shrink-0 rounded-full bg-[#FCFBF8] shadow-[0_14px_34px_-10px_rgba(47,58,46,0.16)] p-2 flex items-center justify-center">
             <svg
               className="w-full h-full select-none pointer-events-none"
               viewBox="0 0 250 250"
@@ -855,7 +855,7 @@ export const FocusView: React.FC = () => {
             </div>
 
             {/* Volume slider + percentage */}
-            <div className="flex items-center gap-2.5 pl-1">
+            <div className="flex items-center gap-2.5 pl-1 w-full sm:w-auto justify-between sm:justify-start">
               <input
                 type="range"
                 min="0.05"
@@ -863,7 +863,7 @@ export const FocusView: React.FC = () => {
                 step="0.05"
                 value={audioVolume}
                 onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                className="w-24 sm:w-28 accent-[#243B2E] h-1.5 bg-[#E6E0D6] rounded-full cursor-pointer"
+                className="flex-1 sm:flex-none sm:w-28 accent-[#243B2E] h-1.5 bg-[#E6E0D6] rounded-full cursor-pointer"
                 title={`Volume: ${Math.round(audioVolume * 100)}%`}
               />
               <span className="text-xs font-bold text-[#2F3A2E] tabular-nums w-9 text-right">

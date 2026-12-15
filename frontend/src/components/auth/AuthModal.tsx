@@ -155,11 +155,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             setErrorMessage(null);
           }
         }}
-        className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-          acceptedPolicy
-            ? "bg-[#365338] border-[#365338] text-white"
-            : "bg-white border-[#B9B0A0] hover:border-[#365338]"
-        }`}
+        className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${acceptedPolicy
+          ? "bg-[#365338] border-[#365338] text-white"
+          : "bg-white border-[#B9B0A0] hover:border-[#365338]"
+          }`}
         aria-label="Setujui Kebijakan Privasi dan Izin Perangkat CampusFlow"
       >
         {acceptedPolicy && <Check className="w-3 h-3 stroke-[3]" />}
@@ -290,7 +289,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* ========================================================
             RIGHT FORM PANEL (Sama ukuran desktop, lega & rapi)
             ======================================================== */}
-        <div className="md:col-span-7 bg-white -mt-5 md:mt-0 rounded-t-3xl md:rounded-none p-7 sm:p-9 md:px-11 md:py-8 relative z-20 flex flex-col md:overflow-y-auto">
+        <div className="md:col-span-7 bg-white -mt-5 md:mt-0 rounded-t-3xl md:rounded-none p-5 sm:p-8 md:px-11 md:py-8 relative z-20 flex flex-col md:overflow-y-auto">
           {/* Desktop Close Button */}
           <button
             type="button"
@@ -384,11 +383,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className={`w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${
-                    acceptedPolicy
-                      ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
-                      : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
-                  }`}
+                  className={`w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${acceptedPolicy
+                    ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                    : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
+                    }`}
                 >
                   <span>{isLoading ? "Memproses Masuk..." : "Masuk ke Dashboard"}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -408,16 +406,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   onClick={handleDemoLogin}
                   disabled={isLoading}
-                  className={`w-full py-3 px-4 rounded-xl text-xs sm:text-[13px] font-bold transition-colors border flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 ${
-                    acceptedPolicy
-                      ? "bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] border-[#EBD89B] cursor-pointer"
-                      : "bg-[#E7E9E5] hover:bg-[#DCDFE0] text-[#666D65] border-[#D5D8D3] cursor-not-allowed"
-                  }`}
+                  className={`w-full py-3 px-4 rounded-xl text-xs sm:text-[13px] font-bold transition-colors border flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 ${acceptedPolicy
+                    ? "bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] border-[#EBD89B] cursor-pointer"
+                    : "bg-[#E7E9E5] hover:bg-[#DCDFE0] text-[#666D65] border-[#D5D8D3] cursor-not-allowed"
+                    }`}
                 >
                   <Zap
-                    className={`w-4 h-4 ${
-                      acceptedPolicy ? "text-[#D97706] fill-[#D97706]" : "text-[#8C948A] fill-[#8C948A]"
-                    }`}
+                    className={`w-4 h-4 ${acceptedPolicy ? "text-[#D97706] fill-[#D97706]" : "text-[#8C948A] fill-[#8C948A]"
+                      }`}
                   />
                   <span>Masuk Cepat (Akun Demo Mahasiswa)</span>
                 </button>
@@ -525,11 +521,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className={`w-full mt-1 py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${
-                    acceptedPolicy
-                      ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
-                      : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
-                  }`}
+                  className={`w-full mt-1 py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 ${acceptedPolicy
+                    ? "bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                    : "bg-[#D5D8D3] hover:bg-[#C8CCC6] text-[#666D65] cursor-not-allowed"
+                    }`}
                 >
                   <span>{isLoading ? "Mendaftarkan Akun..." : "Daftar Akun Baru"}</span>
                   <ArrowRight className="w-4 h-4" />

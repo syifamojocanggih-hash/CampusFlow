@@ -203,25 +203,25 @@ export const MobileHeader: React.FC<{
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
 
   return (
-    <div className="lg:hidden flex items-center justify-between relative z-30 pb-4">
-      <div>
-        <h1 className="font-heading font-bold text-lg text-[#2F3A2E] flex items-center gap-1.5">
-          Hello, {userName.split(" ")[0]}!{" "}
-          <span className="text-base inline-block transition-transform duration-200 hover:rotate-12 origin-bottom-right cursor-default select-none">
+    <div className="lg:hidden flex items-center justify-between gap-2 relative z-30 pb-4">
+      <div className="min-w-0 flex-1 pr-1">
+        <h1 className="font-heading font-bold text-base sm:text-lg text-[#2F3A2E] flex items-center gap-1.5 truncate">
+          <span className="truncate">Hello, {userName.split(" ")[0]}!</span>
+          <span className="text-base inline-block transition-transform duration-200 hover:rotate-12 origin-bottom-right cursor-default select-none shrink-0">
             👋
           </span>
         </h1>
-        <p className="text-[11px] text-[#636B60] font-medium">
+        <p className="text-[11px] text-[#636B60] font-medium truncate">
           Your boards look so good! Let&apos;s keep the active momentum.
         </p>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         {/* Mobile Notification Bell */}
         <div className="relative">
           <button
             onClick={() => setIsNotifOpen((prev) => !prev)}
-            className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-xs ${
+            className={`relative w-10 h-10 rounded-full border flex items-center justify-center transition-colors shadow-xs ${
               isNotifOpen
                 ? "bg-[#CFD8C4] border-[#BCC8AE] text-[#2F3A2E]"
                 : "bg-[#FAF6F0] border-[#E8DDCF] text-[#2F3A2E]"
@@ -232,7 +232,7 @@ export const MobileHeader: React.FC<{
           >
             <Bell className="w-4 h-4" />
             {unreadNotifCount > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-[#E8DDCF] absolute top-1 right-1 ring-2 ring-white" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#E8DDCF] absolute top-1.5 right-1.5 ring-2 ring-white" />
             )}
           </button>
 
@@ -249,7 +249,7 @@ export const MobileHeader: React.FC<{
         <div className="relative">
           <button
             onClick={() => setUserMenuOpen((prev) => !prev)}
-            className="w-9 h-9 rounded-full bg-[#CFD8C4] text-[#2F3A2E] font-bold flex items-center justify-center text-xs shadow-xs ring-2 ring-[#BCC8AE] focus:outline-none cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#CFD8C4] text-[#2F3A2E] font-bold flex items-center justify-center text-xs shadow-xs ring-2 ring-[#BCC8AE] focus:outline-none cursor-pointer"
             aria-label="Buka menu user"
             aria-expanded={userMenuOpen}
           >

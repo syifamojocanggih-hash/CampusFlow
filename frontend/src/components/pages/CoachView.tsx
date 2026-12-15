@@ -901,8 +901,8 @@ export const CoachView: React.FC<CoachViewProps> = ({
             } w-full bg-white rounded-[1.75rem] shadow-xs border border-[#E8DDCF] overflow-hidden flex flex-col transition-all duration-300`}
         >
           {/* Header Chat Panel (Full Width dari ujung kiri sampai kanan) */}
-          <div className="bg-[#CFD8C4] px-5 sm:px-6 py-4 flex items-center justify-between border-b border-[#BCC8AE]">
-            <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="bg-[#CFD8C4] px-4 sm:px-6 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-[#BCC8AE]">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               {isChatting && (
                 <button
                   type="button"
@@ -1066,7 +1066,7 @@ export const CoachView: React.FC<CoachViewProps> = ({
 
               {/* Chat Messages Body */}
               <div
-                className={`p-6 space-y-5 flex-1 overflow-y-auto ${isChatting ? "min-h-[460px] max-h-[640px]" : "max-h-[580px]"
+                className={`p-4 sm:p-6 space-y-5 flex-1 overflow-y-auto ${isChatting ? "min-h-[380px] sm:min-h-[460px] max-h-[62dvh] sm:max-h-[640px]" : "max-h-[580px]"
                   }`}
               >
                 {!isChatting ? (

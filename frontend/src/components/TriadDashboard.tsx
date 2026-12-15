@@ -217,18 +217,18 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           setVerifiedPoseTypes(verifiedTypes);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     api
       .getBurnoutHistory(14)
       .then((res) => {
         const items = Array.isArray(res.data?.items)
           ? (res.data.items as Array<{
-              logDate?: string;
-              burnoutIndex?: number;
-              recoveryScore?: number;
-              academicLoadScore?: number;
-            }>)
+            logDate?: string;
+            burnoutIndex?: number;
+            recoveryScore?: number;
+            academicLoadScore?: number;
+          }>)
           : [];
         if (items.length > 0) {
           setTrendHistory(
@@ -247,7 +247,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   useEffect(() => {
@@ -320,7 +320,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           totalScreenTimeMins: Math.max(0, Math.round(screenTimeHours * 60)),
           sleepHours: sleepHours > 0 ? sleepHours : 7.0,
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 600);
     return () => clearTimeout(timer);
   }, [schedules.length, screenTimeHours, sleepHours, verifiedBreakCount]);
@@ -526,7 +526,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       {/* ========================================================
           1. HERO CARD: STRAVA AKADEMIK & BURNOUT RISK INDEX (0-100)
           ======================================================== */}
-      <div className={`relative overflow-hidden rounded-[1.75rem] p-6 sm:p-8 border shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] transition-all ${statusMeta.cardBg}`}>
+      <div className={`relative overflow-hidden rounded-[1.75rem] p-5 sm:p-7 md:p-8 pb-10 sm:pb-8 border shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] transition-all ${statusMeta.cardBg}`}>
         {/* Subtle Layered Wave Decoration (Bottom Background) */}
         <svg
           aria-hidden="true"
@@ -548,7 +548,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
 
         {/* Dynamic Celestial Sky Illustration: Strolling Sun/Moon Above 2 Layered Clouds */}
         <div
-          className="absolute right-2 sm:right-6 bottom-0 sm:bottom-1 w-56 sm:w-64 md:w-72 h-32 sm:h-36 select-none pointer-events-auto z-0 group cursor-pointer flex items-end justify-center"
+          className="absolute right-0 sm:right-6 bottom-0 sm:bottom-1 w-36 h-20 sm:w-56 sm:h-32 md:w-72 md:h-36 opacity-55 sm:opacity-95 select-none pointer-events-auto z-0 group cursor-pointer flex items-end justify-center"
           onClick={handleToggleTimeOfDay}
           title={isDayTime ? "Suasana Pagi/Siang ☀️ • Klik untuk beralih ke Malam" : "Suasana Malam 🌙 • Klik untuk beralih ke Siang"}
         >
@@ -880,9 +880,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
           </svg>
         </div>
 
-        {/* Top-Right Unified Capsule: Live Clock & Date + Day/Night Mode Switcher */}
-        <div className="absolute top-4 sm:top-5 right-4 sm:right-6 z-20 flex items-center select-none">
-          <div className="inline-flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-4 py-2 rounded-full bg-white/95 hover:bg-white backdrop-blur-md border border-white/95 shadow-xs text-[#2F3A2E] transition-all">
+        {/* Top-Right Unified Capsule: In-flow on small screens so it never overlaps the gauge; floating top-right on md+ */}
+        <div className="relative z-20 flex justify-end mb-4 md:mb-0 md:absolute md:top-5 md:right-6 select-none">
+          <div className="inline-flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-white/95 hover:bg-white backdrop-blur-md border border-white/95 shadow-xs text-[#2F3A2E] transition-all max-w-full">
             {/* Live Digital Clock */}
             <div className="flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-[#5C6B5C]" />
@@ -914,18 +914,17 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               aria-label="Ganti suasana Siang atau Malam"
             >
               <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  isDayTime ? "bg-[#F5B014]" : "bg-[#64748B]"
-                }`}
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${isDayTime ? "bg-[#F5B014]" : "bg-[#64748B]"
+                  }`}
               />
               <span className="text-[11px] sm:text-xs font-bold leading-none">{isDayTime ? "Siang" : "Malam"}</span>
             </button>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-8">
+        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-8 md:pt-2">
           {/* Circular Ring Gauge */}
-          <div className="relative w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center select-none">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 lg:w-32 lg:h-32 shrink-0 flex items-center justify-center select-none">
             <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 100 100">
               <circle
                 cx="50"
@@ -989,9 +988,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
       {/* ========================================================
           2. ROW OF 4 CORE PARAMETER CARDS (Clean Output Display)
           ======================================================== */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Academic Load (KRS) */}
-        <div className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full">
+        <div className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-4 sm:p-5 flex flex-col justify-between min-h-[120px] sm:min-h-[126px] h-full min-w-0">
           <svg
             aria-hidden="true"
             viewBox="0 0 110 110"
@@ -1000,13 +999,13 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <circle cx="84" cy="86" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
             <circle cx="84" cy="86" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
           </svg>
-          <div className="relative z-10 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
+          <div className="relative z-10 flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
               <BookOpen className="w-[18px] h-[18px] text-[#2F3A2E]" />
             </div>
-            <p className="text-xs sm:text-sm font-bold text-[#2F3A2E]">Beban Kuliah</p>
+            <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] truncate">Beban Kuliah</p>
           </div>
-          <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
+          <h3 className="relative z-10 mt-4 sm:mt-5 text-2xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {academicLoadScore}
             <span className="text-xs sm:text-sm font-medium text-[#636B60] ml-1.5">Poin</span>
           </h3>
@@ -1023,7 +1022,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               setIsScreenTimeModalOpen(true);
             }
           }}
-          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] hover:border-[#CFD8C4] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full cursor-pointer group"
+          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] hover:border-[#CFD8C4] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-4 sm:p-5 flex flex-col justify-between min-h-[120px] sm:min-h-[126px] h-full min-w-0 cursor-pointer group"
           title="Klik untuk melihat detail Waktu Layar & Riwayat Nyala Laptop (OS Event Log)"
         >
           <svg
@@ -1034,18 +1033,18 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <circle cx="84" cy="86" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
             <circle cx="84" cy="86" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
           </svg>
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
+          <div className="relative z-10 flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
                 <Monitor className="w-[18px] h-[18px] text-[#2F3A2E]" />
               </div>
-              <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] leading-tight">
+              <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] leading-tight truncate">
                 Waktu Layar
               </p>
             </div>
             <SlidersHorizontal className="w-4 h-4 text-[#636B60] group-hover:text-[#2F3A2E] transition-colors shrink-0" />
           </div>
-          <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
+          <h3 className="relative z-10 mt-4 sm:mt-5 text-2xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {screenTimeHours}
             <span className="text-xs sm:text-sm font-medium text-[#636B60] ml-1.5">Jam</span>
           </h3>
@@ -1062,7 +1061,7 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               setIsSleepModalOpen(true);
             }
           }}
-          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] hover:border-[#CFD8C4] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full cursor-pointer group"
+          className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] hover:border-[#CFD8C4] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-4 sm:p-5 flex flex-col justify-between min-h-[120px] sm:min-h-[126px] h-full min-w-0 cursor-pointer group"
           title="Klik untuk melihat detail deteksi tidur otomatis atau simulasi jam tidur"
         >
           <svg
@@ -1073,9 +1072,9 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <circle cx="84" cy="86" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
             <circle cx="84" cy="86" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
           </svg>
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
+          <div className="relative z-10 flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
                 <Moon className="w-[18px] h-[18px] text-[#2F3A2E]" />
               </div>
               <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] leading-tight">
@@ -1083,11 +1082,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               </p>
             </div>
             <span
-              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
-                sleepHours <= 0
-                  ? "bg-orange-50 border border-orange-200 text-orange-600 group-hover:bg-orange-100"
-                  : "text-[#636B60] group-hover:text-[#2F3A2E] group-hover:bg-[#FAF6F0]"
-              }`}
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${sleepHours <= 0
+                ? "bg-orange-50 border border-orange-200 text-orange-600 group-hover:bg-orange-100"
+                : "text-[#636B60] group-hover:text-[#2F3A2E] group-hover:bg-[#FAF6F0]"
+                }`}
               title={
                 sleepHours <= 0
                   ? "Atur jam tidurmu terlebih dahulu agar deteksi tidur & burnout akurat"
@@ -1105,14 +1103,14 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               )}
             </span>
           </div>
-          <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
+          <h3 className="relative z-10 mt-4 sm:mt-5 text-2xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {sleepHours}
             <span className="text-xs sm:text-sm font-medium text-[#636B60] ml-1.5">Jam</span>
           </h3>
         </div>
 
         {/* Card 4: Verified Active Break (On-Demand MediaPipe 2 Mins) */}
-        <div className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-5 flex flex-col justify-between min-h-[126px] h-full">
+        <div className="relative overflow-hidden bg-[#FDFBF8] rounded-[1.6rem] border border-[#EDE6DB] shadow-[0_6px_22px_-6px_rgba(47,58,46,0.08),0_2px_6px_-2px_rgba(47,58,46,0.04)] hover:shadow-[0_10px_28px_-6px_rgba(47,58,46,0.11),0_3px_8px_-2px_rgba(47,58,46,0.05)] transition-all p-4 sm:p-5 flex flex-col justify-between min-h-[120px] sm:min-h-[126px] h-full min-w-0">
           <svg
             aria-hidden="true"
             viewBox="0 0 110 110"
@@ -1121,13 +1119,13 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
             <circle cx="84" cy="86" r="44" fill="none" stroke="currentColor" strokeWidth="11" />
             <circle cx="84" cy="86" r="19" fill="none" stroke="currentColor" strokeWidth="11" />
           </svg>
-          <div className="relative z-10 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
+          <div className="relative z-10 flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#D9E0D1] flex items-center justify-center text-[#2F3A2E] shrink-0">
               <Play className="w-[18px] h-[18px] fill-[#2F3A2E] text-[#2F3A2E] ml-0.5" />
             </div>
-            <p className="text-xs sm:text-sm font-bold text-[#2F3A2E]">Active Break</p>
+            <p className="text-xs sm:text-sm font-bold text-[#2F3A2E] truncate">Active Break</p>
           </div>
-          <h3 className="relative z-10 mt-5 text-3xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
+          <h3 className="relative z-10 mt-4 sm:mt-5 text-2xl sm:text-[2.1rem] font-heading font-extrabold text-[#2F3A2E] sensor-num tracking-tight leading-none">
             {verifiedBreakCount}
             <span className="text-xs sm:text-sm font-medium text-[#636B60] ml-1.5">Sesi</span>
           </h3>
@@ -1142,14 +1140,14 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
         <div className="lg:col-span-7 flex flex-col">
           <div className="learnova-card p-5 sm:p-6 flex flex-col justify-between h-full">
             <div>
-              <div className="flex items-center justify-between pb-2.5">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5">
+                <div className="min-w-0">
                   <h3 className="font-heading font-extrabold text-base text-[#2F3A2E]">
                     {selectedDayFilter === "ALL"
                       ? "Seluruh Jadwal Kuliah (KRS)"
                       : selectedDayFilter === realTodayDayOfWeek
-                      ? `Jadwal Kuliah Hari Ini (${DAY_NAMES[realTodayDayOfWeek - 1]})`
-                      : `Jadwal Kuliah Hari ${DAY_NAMES[selectedDayFilter - 1]}`}
+                        ? `Jadwal Kuliah Hari Ini (${DAY_NAMES[realTodayDayOfWeek - 1]})`
+                        : `Jadwal Kuliah Hari ${DAY_NAMES[selectedDayFilter - 1]}`}
                   </h3>
                 </div>
                 <button
@@ -1160,11 +1158,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                       ? "Isi jadwal KRS terlebih dahulu agar perhitungan beban akademik & Burnout Index lebih akurat"
                       : "Kelola jadwal kuliah (KRS)"
                   }
-                  className={`relative text-xs font-bold px-3 py-1.5 rounded-full border flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
-                    schedules.length === 0
-                      ? "text-orange-700 bg-orange-50 hover:bg-orange-100 border-orange-200"
-                      : "text-[#2F3A2E] bg-[#FAF6F0] hover:bg-[#CFD8C4] border-[#E8DDCF]"
-                  }`}
+                  className={`relative text-xs font-bold px-3 py-1.5 rounded-full border flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${schedules.length === 0
+                    ? "text-orange-700 bg-orange-50 hover:bg-orange-100 border-orange-200"
+                    : "text-[#2F3A2E] bg-[#FAF6F0] hover:bg-[#CFD8C4] border-[#E8DDCF]"
+                    }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah / Edit KRS</span>
@@ -1184,22 +1181,20 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedDayFilter(realTodayDayOfWeek)}
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all shrink-0 cursor-pointer ${
-                    selectedDayFilter === realTodayDayOfWeek
-                      ? "bg-[#CFD8C4] text-[#2F3A2E] border border-[#BCC8AE]"
-                      : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
-                  }`}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all shrink-0 cursor-pointer ${selectedDayFilter === realTodayDayOfWeek
+                    ? "bg-[#CFD8C4] text-[#2F3A2E] border border-[#BCC8AE]"
+                    : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
+                    }`}
                 >
                   Hari Ini
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedDayFilter("ALL")}
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all shrink-0 cursor-pointer ${
-                    selectedDayFilter === "ALL"
-                      ? "bg-[#CFD8C4] text-[#2F3A2E] border border-[#BCC8AE]"
-                      : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
-                  }`}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold transition-all shrink-0 cursor-pointer ${selectedDayFilter === "ALL"
+                    ? "bg-[#CFD8C4] text-[#2F3A2E] border border-[#BCC8AE]"
+                    : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
+                    }`}
                 >
                   Semua ({schedules.length})
                 </button>
@@ -1211,11 +1206,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                       key={dayNum}
                       type="button"
                       onClick={() => setSelectedDayFilter(dayNum)}
-                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all shrink-0 cursor-pointer ${
-                        selectedDayFilter === dayNum
-                          ? "bg-[#CFD8C4] text-[#2F3A2E] font-extrabold"
-                          : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
-                      }`}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all shrink-0 cursor-pointer ${selectedDayFilter === dayNum
+                        ? "bg-[#CFD8C4] text-[#2F3A2E] font-extrabold"
+                        : "bg-[#FAF6F0] text-[#636B60] hover:text-[#2F3A2E]"
+                        }`}
                     >
                       {dayLabel.slice(0, 3)}
                       {countForDay > 0 ? ` (${countForDay})` : ""}
@@ -1407,11 +1401,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setKrsModalTab("upload")}
-                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                  krsModalTab === "upload"
-                    ? "bg-white text-[#2F3A2E] shadow-xs"
-                    : "text-[#636B60] hover:text-[#2F3A2E]"
-                }`}
+                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${krsModalTab === "upload"
+                  ? "bg-white text-[#2F3A2E] shadow-xs"
+                  : "text-[#636B60] hover:text-[#2F3A2E]"
+                  }`}
               >
                 <UploadCloud className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Upload PDF</span>
@@ -1420,11 +1413,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setKrsModalTab("manual")}
-                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                  krsModalTab === "manual"
-                    ? "bg-white text-[#2F3A2E] shadow-xs"
-                    : "text-[#636B60] hover:text-[#2F3A2E]"
-                }`}
+                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${krsModalTab === "manual"
+                  ? "bg-white text-[#2F3A2E] shadow-xs"
+                  : "text-[#636B60] hover:text-[#2F3A2E]"
+                  }`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Input Manual</span>
@@ -1433,11 +1425,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setKrsModalTab("manage")}
-                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                  krsModalTab === "manage"
-                    ? "bg-white text-[#2F3A2E] shadow-xs"
-                    : "text-[#636B60] hover:text-[#2F3A2E]"
-                }`}
+                className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${krsModalTab === "manage"
+                  ? "bg-white text-[#2F3A2E] shadow-xs"
+                  : "text-[#636B60] hover:text-[#2F3A2E]"
+                  }`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Daftar ({schedules.length})</span>
@@ -1492,11 +1483,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                         krsFileInputRef.current?.click();
                       }
                     }}
-                    className={`p-7 border-2 border-dashed rounded-2xl text-center space-y-3 transition-all cursor-pointer ${
-                      isDragOverKrs
-                        ? "border-[#2F3A2E] bg-[#CFD8C4]/30 scale-[1.01]"
-                        : "border-[#CFD8C4] bg-[#FAF6F0] hover:border-[#CFD8C4]"
-                    }`}
+                    className={`p-7 border-2 border-dashed rounded-2xl text-center space-y-3 transition-all cursor-pointer ${isDragOverKrs
+                      ? "border-[#2F3A2E] bg-[#CFD8C4]/30 scale-[1.01]"
+                      : "border-[#CFD8C4] bg-[#FAF6F0] hover:border-[#CFD8C4]"
+                      }`}
                   >
                     <div className="w-12 h-12 rounded-2xl bg-white text-[#2F3A2E] flex items-center justify-center mx-auto shadow-xs">
                       <FileText className="w-6 h-6 text-[#2F3A2E]" />
@@ -2102,13 +2092,13 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
         const dailySummariesDesc = historyRange?.dailySummaries?.length
           ? [...historyRange.dailySummaries].sort((a, b) => b.dateKey.localeCompare(a.dateKey))
           : [
-              {
-                dateKey: todayDateKey,
-                totalActiveSeconds: bootHistory?.historyActiveSeconds ?? 0,
-                totalActiveMinutes: Math.floor((bootHistory?.historyActiveSeconds ?? 0) / 60),
-                sessions: bootHistory?.sessionsToday ?? [],
-              },
-            ];
+            {
+              dateKey: todayDateKey,
+              totalActiveSeconds: bootHistory?.historyActiveSeconds ?? 0,
+              totalActiveMinutes: Math.floor((bootHistory?.historyActiveSeconds ?? 0) / 60),
+              sessions: bootHistory?.sessionsToday ?? [],
+            },
+          ];
 
         const activeDaySummary =
           dailySummariesDesc.find((d) => d.dateKey === selectedHistoryDateKey) ??
@@ -2208,11 +2198,10 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                     </p>
                   </div>
                   <span
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 mb-1 ${
-                      osScreenTime.isOsActive
-                        ? "bg-[#2F3A2E] text-white"
-                        : "bg-[#E8DDCF] text-[#2F3A2E]"
-                    }`}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 mb-1 ${osScreenTime.isOsActive
+                      ? "bg-[#2F3A2E] text-white"
+                      : "bg-[#E8DDCF] text-[#2F3A2E]"
+                      }`}
                   >
                     {osScreenTime.isOsActive
                       ? "OS Aktif"
@@ -2297,19 +2286,17 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                         key={day.dateKey}
                         type="button"
                         onClick={() => setSelectedHistoryDateKey(day.dateKey)}
-                        className={`rounded-xl px-2 py-2 text-center border transition-colors cursor-pointer ${
-                          isSelected
-                            ? "bg-[#2F3A2E] border-[#2F3A2E] text-white"
-                            : "bg-white border-[#E8DDCF] text-[#2F3A2E] hover:bg-[#FAF6F0]"
-                        }`}
+                        className={`rounded-xl px-2 py-2 text-center border transition-colors cursor-pointer ${isSelected
+                          ? "bg-[#2F3A2E] border-[#2F3A2E] text-white"
+                          : "bg-white border-[#E8DDCF] text-[#2F3A2E] hover:bg-[#FAF6F0]"
+                          }`}
                       >
                         <span className="block text-[10px] font-bold truncate">
                           {formatDayChipLabel(day.dateKey)}
                         </span>
                         <span
-                          className={`block text-[11px] font-mono mt-0.5 tabular-nums ${
-                            isSelected ? "text-[#CFD8C4]" : "text-[#636B60]"
-                          }`}
+                          className={`block text-[11px] font-mono mt-0.5 tabular-nums ${isSelected ? "text-[#CFD8C4]" : "text-[#636B60]"
+                            }`}
                         >
                           {formatCompactDuration(day.totalActiveSeconds)}
                         </span>
@@ -2342,8 +2329,8 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
                     {osScreenTime.trackingDisabledByConsent
                       ? "Pelacakan Screen Time & Log Daya OS saat ini dinonaktifkan sesuai preferensi privasi Anda. Aktifkan kembali di Pengaturan jika ingin memantau durasi layar otomatis."
                       : bootHistory?.supported === false
-                      ? "Log event nyala OS otomatis tersedia di Windows / macOS; saat ini memakai sensor idle real-time."
-                      : `Belum ada catatan transisi Boot / Wake / Sleep pada ${formatDayLongLabel(activeDaySummary.dateKey).toLowerCase()} dari Event Log OS.`}
+                        ? "Log event nyala OS otomatis tersedia di Windows / macOS; saat ini memakai sensor idle real-time."
+                        : `Belum ada catatan transisi Boot / Wake / Sleep pada ${formatDayLongLabel(activeDaySummary.dateKey).toLowerCase()} dari Event Log OS.`}
                   </div>
                 )}
               </div>

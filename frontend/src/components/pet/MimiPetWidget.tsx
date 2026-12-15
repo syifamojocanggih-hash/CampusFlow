@@ -135,10 +135,11 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       const saved = localStorage.getItem(POS_KEY);
       if (saved) return JSON.parse(saved);
     } catch {}
-    // Default position: bottom-right
+    // Default position: bottom-right (clears MobileBottomNav on phones)
     const w = typeof window !== "undefined" ? window.innerWidth : 1024;
     const h = typeof window !== "undefined" ? window.innerHeight : 768;
-    return { x: Math.max(16, w - 110), y: Math.max(100, h - 210) };
+    const bottomOffset = w < 1024 ? 195 : 165;
+    return { x: Math.max(16, w - 104), y: Math.max(96, h - bottomOffset) };
   });
 
   const [isDragging, setIsDragging] = useState(false);
@@ -206,9 +207,10 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
   // Window resize bounds check
   useEffect(() => {
     const handleResize = () => {
+      const bottomPad = window.innerWidth < 1024 ? 190 : 120;
       setPosition((prev) => ({
         x: Math.max(12, Math.min(window.innerWidth - 100, prev.x)),
-        y: Math.max(70, Math.min(window.innerHeight - 120, prev.y)),
+        y: Math.max(70, Math.min(window.innerHeight - bottomPad, prev.y)),
       }));
     };
     window.addEventListener("resize", handleResize);
@@ -720,43 +722,61 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           title={`Geser ${petName} ke mana saja di layar, atau klik untuk buka Misi Streak`}
           aria-label={`Pet ${petName} Mengambang`}
         >
-          {/* Floating Speech Bubble Tooltip */}
-          {showTooltip && (
-            <div
-              onPointerDown={(ev) => {
-                if (guidanceBubbleText) {
-                  ev.stopPropagation();
-                }
-              }}
-              onClick={(ev) => {
-                if (guidanceBubbleText) {
-                  ev.stopPropagation();
-                  setShowTooltip(false);
-                  setGuidanceBubbleText(null);
-                }
-              }}
-              className={`absolute left-1/2 -translate-x-1/2 bg-white border border-[#E8DDCF] text-[#2F3A2E] text-[11px] px-3.5 py-2 rounded-2xl shadow-md animate-in fade-in zoom-in-95 duration-200 ${
-                guidanceBubbleText
-                  ? "bottom-full mb-2 w-60 whitespace-normal font-semibold leading-snug text-left cursor-pointer hover:bg-[#FAF6F0]"
-                  : "-top-12 whitespace-nowrap font-extrabold pointer-events-none"
-              }`}
-              title={guidanceBubbleText ? "Klik untuk menutup arahan" : undefined}
-            >
-              {guidanceBubbleText ? (
-                <div className="space-y-0.5">
-                  <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#4E8B57]">
-                    Arahan {petName}
+          {/* Floating Speech Bubble Tooltip (auto-anchors left/center/right so it never clips off-screen) */}
+          {showTooltip && (() => {
+            const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+            const isNearRight = position.x > vw - 220;
+            const isNearLeft = position.x < 120;
+            const bubbleAlignClass = isNearRight
+              ? "right-0 translate-x-0"
+              : isNearLeft
+              ? "left-0 translate-x-0"
+              : "left-1/2 -translate-x-1/2";
+            const arrowAlignClass = isNearRight
+              ? "right-8"
+              : isNearLeft
+              ? "left-8"
+              : "left-1/2 -translate-x-1/2";
+
+            return (
+              <div
+                onPointerDown={(ev) => {
+                  if (guidanceBubbleText) {
+                    ev.stopPropagation();
+                  }
+                }}
+                onClick={(ev) => {
+                  if (guidanceBubbleText) {
+                    ev.stopPropagation();
+                    setShowTooltip(false);
+                    setGuidanceBubbleText(null);
+                  }
+                }}
+                className={`absolute ${bubbleAlignClass} bg-white border border-[#E8DDCF] text-[#2F3A2E] text-[11px] px-3.5 py-2 rounded-2xl shadow-md animate-in fade-in zoom-in-95 duration-200 max-w-[calc(100vw-2rem)] ${
+                  guidanceBubbleText
+                    ? "bottom-full mb-2 w-60 whitespace-normal font-semibold leading-snug text-left cursor-pointer hover:bg-[#FAF6F0]"
+                    : "-top-12 whitespace-nowrap font-extrabold pointer-events-none"
+                }`}
+                title={guidanceBubbleText ? "Klik untuk menutup arahan" : undefined}
+              >
+                {guidanceBubbleText ? (
+                  <div className="space-y-0.5">
+                    <span className="block text-[9px] font-extrabold uppercase tracking-wider text-[#4E8B57]">
+                      Arahan {petName}
+                    </span>
+                    <span>{guidanceBubbleText}</span>
+                  </div>
+                ) : (
+                  <span className="flex items-center gap-1">
+                    <span>Hai! apa kabar hari ini?</span>
                   </span>
-                  <span>{guidanceBubbleText}</span>
-                </div>
-              ) : (
-                <span className="flex items-center gap-1">
-                  <span>Hai! apa kabar hari ini?</span>
-                </span>
-              )}
-              <div className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-2.5 h-2.5 bg-white border-b border-r border-[#E8DDCF] rotate-45" />
-            </div>
-          )}
+                )}
+                <div
+                  className={`absolute ${arrowAlignClass} -bottom-1.5 w-2.5 h-2.5 bg-white border-b border-r border-[#E8DDCF] rotate-45`}
+                />
+              </div>
+            );
+          })()}
 
           {/* Draggable Pet Container - Borderless, Large Pet Icon + Streak Below */}
           <div className="relative group flex flex-col items-center justify-center p-1 transition-transform duration-200 hover:scale-105">

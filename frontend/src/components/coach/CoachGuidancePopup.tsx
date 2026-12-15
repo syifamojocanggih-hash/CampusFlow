@@ -396,7 +396,7 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
   }
 
   return (
-    <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] bg-[#FCFBF8] border border-[#C8D4BC] rounded-3xl shadow-[0_18px_42px_-12px_rgba(36,59,46,0.25)] overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
+    <div className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-40 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] bg-[#FCFBF8] border border-[#C8D4BC] rounded-3xl shadow-[0_18px_42px_-12px_rgba(36,59,46,0.25)] overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
       <div className="px-4 py-3 bg-[#F3F6EF] border-b border-[#DDE6D6] flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#2F3A2E]">
           <Sparkles className="w-3.5 h-3.5 text-[#4E8B57]" />

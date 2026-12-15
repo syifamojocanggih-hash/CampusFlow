@@ -217,7 +217,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
   ];
 
   return (
-    <div className="min-h-screen bg-white font-sans scroll-smooth flex flex-col">
+    <div className="min-h-screen bg-white font-sans scroll-smooth flex flex-col overflow-x-clip">
       {/* ========================================================
           TOP NAVIGATION BAR (FIXED AT THE VERY TOP OF SCREEN)
           ======================================================== */}
@@ -345,7 +345,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
             ======================================================== */}
         <section
           id="home"
-          className="scroll-mt-24 px-6 sm:px-12 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b border-[#E8DDCF]"
+          className="scroll-mt-24 px-4 sm:px-8 lg:px-12 py-8 sm:py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border-b border-[#E8DDCF]"
         >
           {/* LEFT COLUMN: Hero Copy Animated Slider */}
           <div className="lg:col-span-6 space-y-6 sm:space-y-8 z-10 w-full overflow-hidden">

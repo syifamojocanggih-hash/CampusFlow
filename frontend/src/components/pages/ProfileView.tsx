@@ -168,7 +168,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {/* Gamification Badges */}
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
               <div className="bg-[#FAF6F0] border border-[#E8DDCF] rounded-2xl p-2.5 flex flex-col items-center justify-center text-center">
                 <div className="flex items-center gap-1 text-[#F2D3D1]">
                   <Flame className="w-4 h-4 fill-[#F2D3D1]" />

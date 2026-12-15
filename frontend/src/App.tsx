@@ -164,7 +164,7 @@ export function App() {
 
   // 2. Tampilkan Aplikasi Dashboard Utama
   return (
-    <div className="min-h-screen bg-white flex flex-col text-[#2F3A2E]">
+    <div className="min-h-screen bg-white flex flex-col text-[#2F3A2E] overflow-x-clip">
       {/* 1. Desktop Left Sidebar */}
       <DesktopSidebar
         activeTab={activeTab}
@@ -179,8 +179,8 @@ export function App() {
       />
 
       {/* 2. Main Content Wrapper */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-12">
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen min-w-0">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 pb-32 lg:pb-12">
           {/* Top Header: Desktop Greeting & Search / Mobile Greeting */}
           <DesktopTopHeader
             userName={userName}
@@ -236,12 +236,12 @@ export function App() {
               </div>
             </div>
 
-            <div className="flex items-center flex-wrap lg:flex-nowrap shrink-0 gap-2">
+            <div className="flex items-center flex-wrap lg:flex-nowrap shrink-0 gap-2 w-full lg:w-auto">
               {osLock.isArmed ? (
                 <button
                   type="button"
                   onClick={() => void osScreenLock.disarmTimer()}
-                  className="px-3.5 py-2 rounded-full bg-[#EAE1D6] hover:bg-[#DFD4C6] text-[#2F3A2E] border border-[#DDD1C2] font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                  className="px-3.5 py-2.5 sm:py-2 rounded-full bg-[#EAE1D6] hover:bg-[#DFD4C6] text-[#2F3A2E] border border-[#DDD1C2] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer w-full sm:w-auto"
                 >
                   <Square className="w-3 h-3 fill-[#2F3A2E]" />
                   <span>Batalkan Timer</span>
@@ -256,7 +256,7 @@ export function App() {
                         "Batas Screen Time (15 Detik Mode Uji) Tercapai — Wajib Peregangan Aktif"
                       )
                     }
-                    className="px-3.5 py-2 rounded-full bg-[#C8D4BC] hover:bg-[#BBC9AD] text-[#2F3A2E] border border-[#B9C7AC] font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="px-3.5 py-2.5 sm:py-2 rounded-full bg-[#C8D4BC] hover:bg-[#BBC9AD] text-[#2F3A2E] border border-[#B9C7AC] font-bold flex items-center justify-center gap-1.5 text-center sm:whitespace-nowrap transition-colors cursor-pointer w-full sm:w-auto"
                     title="Aktifkan timer 15 detik, lalu coba pindah ke tab lain atau aplikasi lain"
                   >
                     <Play className="w-3 h-3 fill-[#2F3A2E] shrink-0" />
@@ -270,7 +270,7 @@ export function App() {
                         "Batas Screen Time Belajar (25 Menit) Tercapai — Wajib Peregangan Aktif"
                       )
                     }
-                    className="px-3.5 py-2 rounded-full bg-[#EAE1D6] hover:bg-[#E0D4C6] text-[#2F3A2E] border border-[#DFD4C6] font-bold whitespace-nowrap transition-colors cursor-pointer"
+                    className="px-3.5 py-2.5 sm:py-2 rounded-full bg-[#EAE1D6] hover:bg-[#E0D4C6] text-[#2F3A2E] border border-[#DFD4C6] font-bold whitespace-nowrap transition-colors cursor-pointer flex-1 sm:flex-none text-center"
                   >
                     Timer 25m
                   </button>
@@ -283,7 +283,7 @@ export function App() {
                         "Kunci Layar Istirahat Aktif (Level OS) — Wajib Peregangan"
                       );
                     }}
-                    className="px-3.5 py-2 rounded-full bg-[#FDFBF8] hover:bg-[#FAF6F0] text-[#2F3A2E] border border-[#DDD4C7] font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                    className="px-3.5 py-2.5 sm:py-2 rounded-full bg-[#FDFBF8] hover:bg-[#FAF6F0] text-[#2F3A2E] border border-[#DDD4C7] font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer flex-1 sm:flex-none"
                   >
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <span>Kunci Layar Sekarang</span>

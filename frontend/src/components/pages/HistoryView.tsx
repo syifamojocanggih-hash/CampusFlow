@@ -195,16 +195,16 @@ export const HistoryView: React.FC = () => {
             {enrichedHistory.map((row) => (
               <div
                 key={row.logDate}
-                className="p-3.5 flex items-center justify-between text-xs hover:bg-[#FAF6F0] transition-colors"
+                className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-[#FAF6F0] transition-colors"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-[#FAF6F0] text-[#2F3A2E] flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-lg bg-[#FAF6F0] text-[#2F3A2E] flex items-center justify-center shrink-0">
                     <Calendar className="w-3.5 h-3.5" />
                   </div>
                   <span className="font-semibold text-[#2F3A2E]">{row.logDate}</span>
                 </div>
-                <div className="flex items-center gap-3 sm:gap-4 text-[#2F3A2E]">
-                  <span className="hidden sm:inline">Waktu Duduk: <strong>{row.totalSedentaryHours}h</strong></span>
+                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-[#2F3A2E] pl-9 sm:pl-0">
+                  <span>Waktu Duduk: <strong>{row.totalSedentaryHours}h</strong></span>
                   <span>Olahraga: <strong>{row.totalMvpaMinutes}m</strong></span>
                   <span>Tidur: <strong>{row.sleepHours}h</strong></span>
                 </div>

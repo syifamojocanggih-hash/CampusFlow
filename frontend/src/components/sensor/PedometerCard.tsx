@@ -445,8 +445,8 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
         </div>
 
         {/* Interactive Campus Walking Route Map */}
-        <div className="relative rounded-[1.5rem] bg-gradient-to-b from-[#F1F5EC] via-[#F4F6EE] to-[#E6EEE0] border border-[#E2D9CB] overflow-hidden">
-          <div className="relative w-full h-[230px] sm:h-[250px] select-none">
+        <div className="relative rounded-[1.5rem] bg-gradient-to-b from-[#F1F5EC] via-[#F4F6EE] to-[#E6EEE0] border border-[#E2D9CB] overflow-x-auto overflow-y-hidden">
+          <div className="relative w-full min-w-[540px] h-[230px] sm:h-[250px] select-none">
             <svg
               viewBox="0 0 920 230"
               preserveAspectRatio="none"
