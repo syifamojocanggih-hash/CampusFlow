@@ -13,7 +13,7 @@ export const authRouter = Router();
 
 export const demoAuthLimiter = createRateLimiter({
   windowMs: 60 * 60_000,
-  maxRequests: 30,
+  maxRequests: 150,
   maxRequestsResolver: () => env.DEMO_AUTH_RATE_LIMIT_PER_HOUR,
   keyPrefix: "auth-demo-ip",
   keyGenerator: (req) => req.ip || req.socket.remoteAddress || "unknown",

@@ -207,11 +207,15 @@ const MOCK_PREVIEW_ITEMS: ExtractedKrsCourse[] = [
 
 function resolveBaseUrl(override?: string): string {
   if (override) return override.replace(/\/$/, "");
-  const envUrl =
-    typeof import.meta !== "undefined" && (import.meta as { env?: Record<string, string> }).env
-      ? (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL
+  const metaEnv =
+    typeof import.meta !== "undefined"
+      ? (import.meta as { env?: Record<string, unknown> }).env
       : undefined;
-  return (envUrl || "http://localhost:4100/api/v1").replace(/\/$/, "");
+  const envUrl =
+    typeof metaEnv?.VITE_API_BASE_URL === "string" ? metaEnv.VITE_API_BASE_URL : undefined;
+  const fallback =
+    metaEnv && metaEnv.DEV === false ? "/api/v1" : "http://localhost:4100/api/v1";
+  return (envUrl || fallback).replace(/\/$/, "");
 }
 
 /**

@@ -41,7 +41,7 @@ const envSchema = z.object({
   AI_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(20),
   DEMO_AI_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(120),
   AI_IP_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(120),
-  DEMO_AUTH_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(30),
+  DEMO_AUTH_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(150),
   DEMO_MAX_ACTIVE_USERS: z.coerce.number().int().positive().default(50),
   DEMO_SESSION_TTL_MINUTES: z.coerce.number().int().positive().default(120),
   KRS_UPLOAD_PER_DAY: z.coerce.number().int().positive().default(20),
