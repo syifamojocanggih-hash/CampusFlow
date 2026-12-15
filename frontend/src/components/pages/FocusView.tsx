@@ -13,13 +13,16 @@ import {
   Check,
   ShieldCheck,
   CloudRain,
-  Waves,
-  AudioLines,
-  Coffee,
+  Headphones,
+  Music,
+  Sparkles,
+  Guitar,
 } from "lucide-react";
 import { VisionGuard } from "@/components/vision/VisionGuard";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
 import { api } from "@/lib/api";
+
+type SoundscapeType = "rain" | "lofi_chill" | "soft_piano" | "mellow_rhodes" | "acoustic_guitar";
 
 interface FocusTask {
   id: string;
@@ -209,7 +212,7 @@ export const FocusView: React.FC = () => {
 
   // 2. Study Soundscapes (Audio Rekaman Bebas Lisensi + Web Audio API)
   const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
-  const [soundscapeType, setSoundscapeType] = useState<"rain" | "alpha" | "white" | "cafe">("rain");
+  const [soundscapeType, setSoundscapeType] = useState<SoundscapeType>("rain");
   const [audioVolume, setAudioVolume] = useState<number>(0.25);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
@@ -291,12 +294,15 @@ export const FocusView: React.FC = () => {
     };
   }, []);
 
-  // Web Audio Synthesizer Engine
-  const startSoundscape = (type: "rain" | "alpha" | "white" | "cafe", volume: number) => {
+  // Web Audio / Audio File Engine
+  const startSoundscape = (type: SoundscapeType, volume: number) => {
     stopSoundscape();
-    const audioFiles: Partial<Record<"rain" | "alpha" | "white" | "cafe", string>> = {
+    const audioFiles: Record<SoundscapeType, string> = {
       rain: "/audio/rain.ogg",
-      cafe: "/audio/cafe.ogg",
+      lofi_chill: "/audio/lofi_chill.ogg",
+      soft_piano: "/audio/soft_piano.ogg",
+      mellow_rhodes: "/audio/mellow_rhodes.ogg",
+      acoustic_guitar: "/audio/acoustic_guitar.ogg",
     };
 
     const fileUrl = audioFiles[type];
@@ -312,7 +318,7 @@ export const FocusView: React.FC = () => {
           if (audioElementRef.current === el) {
             audioElementRef.current = null;
           }
-          startSynthesizedSoundscape(type, volume);
+          startSynthesizedSoundscape(volume);
         });
         return;
       } catch {
@@ -320,10 +326,10 @@ export const FocusView: React.FC = () => {
       }
     }
 
-    startSynthesizedSoundscape(type, volume);
+    startSynthesizedSoundscape(volume);
   };
 
-  const startSynthesizedSoundscape = (type: "rain" | "alpha" | "white" | "cafe", volume: number) => {
+  const startSynthesizedSoundscape = (volume: number) => {
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
@@ -336,64 +342,23 @@ export const FocusView: React.FC = () => {
       gain.connect(ctx.destination);
       gainNodeRef.current = gain;
 
-      if (type === "white" || type === "rain") {
-        const bufferSize = ctx.sampleRate * 2;
-        const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const output = noiseBuffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          output[i] = Math.random() * 2 - 1;
-        }
-        const whiteNoise = ctx.createBufferSource();
-        whiteNoise.buffer = noiseBuffer;
-        whiteNoise.loop = true;
-
-        const filter = ctx.createBiquadFilter();
-        if (type === "rain") {
-          filter.type = "lowpass";
-          filter.frequency.setValueAtTime(550, ctx.currentTime);
-        } else {
-          filter.type = "bandpass";
-          filter.frequency.setValueAtTime(950, ctx.currentTime);
-          filter.Q.setValueAtTime(0.6, ctx.currentTime);
-        }
-        whiteNoise.connect(filter);
-        filter.connect(gain);
-        whiteNoise.start();
-        noiseSourceRef.current = whiteNoise;
-      } else if (type === "alpha") {
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        osc1.type = "sine";
-        osc2.type = "sine";
-        osc1.frequency.setValueAtTime(432, ctx.currentTime);
-        osc2.frequency.setValueAtTime(436, ctx.currentTime);
-
-        const merger = ctx.createChannelMerger(2);
-        osc1.connect(merger, 0, 0);
-        osc2.connect(merger, 0, 1);
-        merger.connect(gain);
-
-        osc1.start();
-        osc2.start();
-        noiseSourceRef.current = osc1;
-      } else if (type === "cafe") {
-        const bufferSize = ctx.sampleRate * 2;
-        const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const output = noiseBuffer.getChannelData(0);
-        let lastOut = 0.0;
-        for (let i = 0; i < bufferSize; i++) {
-          const white = Math.random() * 2 - 1;
-          output[i] = (lastOut + 0.02 * white) / 1.02;
-          lastOut = output[i];
-          output[i] *= 3.5;
-        }
-        const brownNoise = ctx.createBufferSource();
-        brownNoise.buffer = noiseBuffer;
-        brownNoise.loop = true;
-        brownNoise.connect(gain);
-        brownNoise.start();
-        noiseSourceRef.current = brownNoise;
+      const bufferSize = ctx.sampleRate * 2;
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        output[i] = Math.random() * 2 - 1;
       }
+      const whiteNoise = ctx.createBufferSource();
+      whiteNoise.buffer = noiseBuffer;
+      whiteNoise.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(550, ctx.currentTime);
+      whiteNoise.connect(filter);
+      filter.connect(gain);
+      whiteNoise.start();
+      noiseSourceRef.current = whiteNoise;
       setIsAudioPlaying(true);
     } catch (err) {
       console.warn("Web Audio tidak dapat diputar:", err);
@@ -432,7 +397,7 @@ export const FocusView: React.FC = () => {
     }
   };
 
-  const handleChangeSoundType = (type: "rain" | "alpha" | "white" | "cafe") => {
+  const handleChangeSoundType = (type: SoundscapeType) => {
     setSoundscapeType(type);
     if (isAudioPlaying) {
       startSoundscape(type, audioVolume);
@@ -832,16 +797,19 @@ export const FocusView: React.FC = () => {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              {[
-                { key: "rain", label: "Hujan", icon: <CloudRain className="w-3.5 h-3.5" /> },
-                { key: "alpha", label: "Gelombang 432Hz", icon: <Waves className="w-3.5 h-3.5" /> },
-                { key: "white", label: "White Noise", icon: <AudioLines className="w-3.5 h-3.5" /> },
-                { key: "cafe", label: "Kafe Kampus", icon: <Coffee className="w-3.5 h-3.5" /> },
-              ].map((snd) => (
+              {(
+                [
+                  { key: "rain", label: "Hujan", icon: <CloudRain className="w-3.5 h-3.5" /> },
+                  { key: "lofi_chill", label: "Lo-Fi Chillhop", icon: <Headphones className="w-3.5 h-3.5" /> },
+                  { key: "soft_piano", label: "Piano Tenang", icon: <Music className="w-3.5 h-3.5" /> },
+                  { key: "mellow_rhodes", label: "Lo-Fi Rhodes", icon: <Sparkles className="w-3.5 h-3.5" /> },
+                  { key: "acoustic_guitar", label: "Gitar Akustik", icon: <Guitar className="w-3.5 h-3.5" /> },
+                ] as Array<{ key: SoundscapeType; label: string; icon: React.ReactNode }>
+              ).map((snd) => (
                 <button
                   key={snd.key}
                   type="button"
-                  onClick={() => handleChangeSoundType(snd.key as "rain" | "alpha" | "white" | "cafe")}
+                  onClick={() => handleChangeSoundType(snd.key)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs transition-all cursor-pointer ${
                     soundscapeType === snd.key
                       ? "bg-[#CFDACA] text-[#1D3127] border border-[#BDCBB7] shadow-2xs font-bold"
