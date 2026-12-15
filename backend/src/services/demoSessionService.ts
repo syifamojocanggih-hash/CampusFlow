@@ -110,138 +110,166 @@ export async function provisionIsolatedDemoUser(
   const cloneEmail = `demo+${shortToken}@campusflow.id`;
   const cloneNim = `DEMO-${shortToken}`;
 
-  const clonedUser = await prisma.$transaction(async (tx) => {
-    const createdUser = await tx.user.create({
-      data: {
-        name: templateUser.name,
-        nim: cloneNim,
-        email: cloneEmail,
-        passwordHash: templateUser.passwordHash,
-        department: templateUser.department,
-        timezone: templateUser.timezone ?? "Asia/Jakarta",
-        weeklyMetsTarget: templateUser.weeklyMetsTarget,
-        targetRecoveryScore: templateUser.targetRecoveryScore ?? 40.0,
-        currentStreakDays: templateUser.currentStreakDays,
-        xpPoints: templateUser.xpPoints,
-        postureBaselineJson:
-          templateUser.postureBaselineJson === null ||
-          templateUser.postureBaselineJson === undefined
-            ? Prisma.DbNull
-            : (templateUser.postureBaselineJson as Prisma.InputJsonValue),
-        isDemo: true,
-        demoExpiresAt: expiresAt,
-      },
-    });
+  const [
+    schedules,
+    wellbeingLogs,
+    fussionLogs,
+    activeBreaks,
+    activities,
+    sedentarySessions,
+    assessments,
+    insights,
+    focusTasks,
+    notifications,
+  ] = await Promise.all([
+    prisma.academicSchedule.findMany({ where: { userId: templateUser.id } }),
+    prisma.dailyWellbeingLog.findMany({ where: { userId: templateUser.id } }),
+    prisma.dailyFussionLog.findMany({ where: { userId: templateUser.id } }),
+    prisma.activeBreakSession.findMany({ where: { userId: templateUser.id } }),
+    prisma.physicalActivity.findMany({ where: { userId: templateUser.id } }),
+    prisma.sedentarySession.findMany({ where: { userId: templateUser.id } }),
+    prisma.clinicalAssessment.findMany({ where: { userId: templateUser.id } }),
+    prisma.aiCoachingInsight.findMany({ where: { userId: templateUser.id } }),
+    prisma.focusTask.findMany({ where: { userId: templateUser.id } }),
+    prisma.userNotification.findMany({ where: { userId: templateUser.id } }),
+  ]);
 
-    const [
-      schedules,
-      wellbeingLogs,
-      fussionLogs,
-      activeBreaks,
-      activities,
-      sedentarySessions,
-      assessments,
-      insights,
-      focusTasks,
-      notifications,
-    ] = await Promise.all([
-      tx.academicSchedule.findMany({ where: { userId: templateUser.id } }),
-      tx.dailyWellbeingLog.findMany({ where: { userId: templateUser.id } }),
-      tx.dailyFussionLog.findMany({ where: { userId: templateUser.id } }),
-      tx.activeBreakSession.findMany({ where: { userId: templateUser.id } }),
-      tx.physicalActivity.findMany({ where: { userId: templateUser.id } }),
-      tx.sedentarySession.findMany({ where: { userId: templateUser.id } }),
-      tx.clinicalAssessment.findMany({ where: { userId: templateUser.id } }),
-      tx.aiCoachingInsight.findMany({ where: { userId: templateUser.id } }),
-      tx.focusTask.findMany({ where: { userId: templateUser.id } }),
-      tx.userNotification.findMany({ where: { userId: templateUser.id } }),
-    ]);
+  const clonedUser = await prisma.$transaction(
+    async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          name: templateUser.name,
+          nim: cloneNim,
+          email: cloneEmail,
+          passwordHash: templateUser.passwordHash,
+          department: templateUser.department,
+          timezone: templateUser.timezone ?? "Asia/Jakarta",
+          weeklyMetsTarget: templateUser.weeklyMetsTarget,
+          targetRecoveryScore: templateUser.targetRecoveryScore ?? 40.0,
+          currentStreakDays: templateUser.currentStreakDays,
+          xpPoints: templateUser.xpPoints,
+          postureBaselineJson:
+            templateUser.postureBaselineJson === null ||
+            templateUser.postureBaselineJson === undefined
+              ? Prisma.DbNull
+              : (templateUser.postureBaselineJson as Prisma.InputJsonValue),
+          isDemo: true,
+          demoExpiresAt: expiresAt,
+        },
+      });
 
-    if (schedules.length > 0) {
-      await tx.academicSchedule.createMany({
-        data: schedules.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (wellbeingLogs.length > 0) {
-      await tx.dailyWellbeingLog.createMany({
-        data: wellbeingLogs.map(({ id: _id, userId: _uid, pss4RawAnswersJson, ...rest }) => ({
-          ...rest,
-          pss4RawAnswersJson: pss4RawAnswersJson as Prisma.InputJsonValue,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (fussionLogs.length > 0) {
-      await tx.dailyFussionLog.createMany({
-        data: fussionLogs.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (activeBreaks.length > 0) {
-      await tx.activeBreakSession.createMany({
-        data: activeBreaks.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (activities.length > 0) {
-      await tx.physicalActivity.createMany({
-        data: activities.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (sedentarySessions.length > 0) {
-      await tx.sedentarySession.createMany({
-        data: sedentarySessions.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (assessments.length > 0) {
-      await tx.clinicalAssessment.createMany({
-        data: assessments.map(({ id: _id, userId: _uid, rawAnswersJson, ...rest }) => ({
-          ...rest,
-          rawAnswersJson: rawAnswersJson as Prisma.InputJsonValue,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (insights.length > 0) {
-      await tx.aiCoachingInsight.createMany({
-        data: insights.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (focusTasks.length > 0) {
-      await tx.focusTask.createMany({
-        data: focusTasks.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
-    if (notifications.length > 0) {
-      await tx.userNotification.createMany({
-        data: notifications.map(({ id: _id, userId: _uid, ...rest }) => ({
-          ...rest,
-          userId: createdUser.id,
-        })),
-      });
-    }
+      const cloneOps: Array<Promise<unknown>> = [];
+      if (schedules.length > 0) {
+        cloneOps.push(
+          tx.academicSchedule.createMany({
+            data: schedules.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (wellbeingLogs.length > 0) {
+        cloneOps.push(
+          tx.dailyWellbeingLog.createMany({
+            data: wellbeingLogs.map(({ id: _id, userId: _uid, pss4RawAnswersJson, ...rest }) => ({
+              ...rest,
+              pss4RawAnswersJson: pss4RawAnswersJson as Prisma.InputJsonValue,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (fussionLogs.length > 0) {
+        cloneOps.push(
+          tx.dailyFussionLog.createMany({
+            data: fussionLogs.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (activeBreaks.length > 0) {
+        cloneOps.push(
+          tx.activeBreakSession.createMany({
+            data: activeBreaks.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (activities.length > 0) {
+        cloneOps.push(
+          tx.physicalActivity.createMany({
+            data: activities.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (sedentarySessions.length > 0) {
+        cloneOps.push(
+          tx.sedentarySession.createMany({
+            data: sedentarySessions.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (assessments.length > 0) {
+        cloneOps.push(
+          tx.clinicalAssessment.createMany({
+            data: assessments.map(({ id: _id, userId: _uid, rawAnswersJson, ...rest }) => ({
+              ...rest,
+              rawAnswersJson: rawAnswersJson as Prisma.InputJsonValue,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (insights.length > 0) {
+        cloneOps.push(
+          tx.aiCoachingInsight.createMany({
+            data: insights.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (focusTasks.length > 0) {
+        cloneOps.push(
+          tx.focusTask.createMany({
+            data: focusTasks.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
+      if (notifications.length > 0) {
+        cloneOps.push(
+          tx.userNotification.createMany({
+            data: notifications.map(({ id: _id, userId: _uid, ...rest }) => ({
+              ...rest,
+              userId: createdUser.id,
+            })),
+          })
+        );
+      }
 
-    return createdUser;
-  });
+      if (cloneOps.length > 0) {
+        await Promise.all(cloneOps);
+      }
+
+      return createdUser;
+    },
+    { maxWait: 10_000, timeout: 20_000 }
+  );
 
   return { user: clonedUser, demoSessionId, isEphemeralClone: true };
 }
