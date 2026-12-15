@@ -201,6 +201,7 @@ export function App() {
     screenTimeTracker.setActiveUser(null);
     autoSleepTracker.setActiveUser(null);
     privacyConsentManager.setActiveUser(null);
+    osScreenLock.resetOnAuthChange();
     void osScreenLock.disarmTimer();
     soundscapePlayer.stop();
     resetCoachChatSession();
@@ -223,6 +224,7 @@ export function App() {
           screenTimeTracker.setActiveUser(loggedInUser.id);
           autoSleepTracker.setActiveUser(loggedInUser.id);
           privacyConsentManager.setActiveUser(loggedInUser);
+          osScreenLock.resetOnAuthChange();
           resetCoachChatSession();
           try {
             const rawGuidance = localStorage.getItem(

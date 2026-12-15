@@ -59,12 +59,13 @@ class OsScreenLockController {
     if (this.isInitialized || typeof window === "undefined") return;
     this.isInitialized = true;
 
-    // Restore lock if page was reloaded or reopened by OS Enforcer (?os_lock=1)
+    // Restore lock ONLY if explicitly reopened by local OS Enforcer (?os_lock=1).
+    // Normal page refresh clears stale localStorage lock so users never get trapped in a lock loop.
     const params = new URLSearchParams(window.location.search);
     const hasQueryLock = params.get("os_lock") === "1";
     const savedRaw = localStorage.getItem(getLockStorageKey());
 
-    if (hasQueryLock || savedRaw) {
+    if (hasQueryLock) {
       let savedReason = this.state.reason;
       if (savedRaw) {
         try {
@@ -75,6 +76,8 @@ class OsScreenLockController {
         }
       }
       this.activateLocalLockState(savedReason);
+    } else if (savedRaw) {
+      localStorage.removeItem(getLockStorageKey());
     }
 
     this.attachBrowserGuards();
@@ -154,6 +157,27 @@ class OsScreenLockController {
     } catch {
       // Ignore network error on disarm
     }
+  }
+
+  resetOnAuthChange(): void {
+    this.stateVersion += 1;
+    this.lastUnlockedAt = Date.now();
+    this.armedUntilTimestamp = null;
+    try {
+      localStorage.removeItem(getLockStorageKey());
+      localStorage.removeItem(BASE_LOCK_STORAGE_KEY);
+    } catch {}
+    if (typeof document !== "undefined") {
+      document.title = "CampusFlow — Active Wellbeing PWA";
+    }
+    this.updateState({
+      isLocked: false,
+      isArmed: false,
+      remainingSeconds: null,
+      armedDurationSeconds: null,
+      lockedAt: null,
+    });
+    void this.releaseFullscreenAndKeyboardLock();
   }
 
   async triggerLock(reason?: string): Promise<void> {
@@ -300,13 +324,18 @@ class OsScreenLockController {
         enforcerTickCount: data.enforcerTickCount ?? this.state.enforcerTickCount,
       };
 
+      const isLocalEnforcer =
+        API_BASE_URL.includes("localhost") ||
+        API_BASE_URL.includes("127.0.0.1") ||
+        Boolean(window.campusFlowOS?.isElectron);
+
       const recentlyUnlocked = Date.now() - this.lastUnlockedAt < 2500;
-      if (data.isLocked && !this.state.isLocked && !recentlyUnlocked) {
+      if (isLocalEnforcer && data.isLocked && !this.state.isLocked && !recentlyUnlocked) {
         this.activateLocalLockState(data.reason || this.state.reason);
         sound.playSlouchWarning();
         void this.requestFullscreenAndKeyboardLock();
-      } else if (!data.isLocked && this.state.isLocked && localStorage.getItem(getLockStorageKey())) {
-        // Re-assert lock to backend if backend restarted while frontend was locked
+      } else if (isLocalEnforcer && !data.isLocked && this.state.isLocked && localStorage.getItem(getLockStorageKey())) {
+        // Re-assert lock to backend if local backend restarted while frontend was locked
         void fetch(`${API_BASE_URL}/os-lock/lock`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
