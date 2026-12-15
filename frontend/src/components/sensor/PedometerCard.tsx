@@ -15,7 +15,6 @@ import {
 import {
   PedometerEngine,
   type StepEventDetail,
-  type CadenceIntensity,
 } from "@/utils/pedometerSensor";
 import {
   ACTIVITY_PROFILES,
@@ -136,7 +135,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   const [totalSteps, setTotalSteps] = useState(0);
   const [cadenceSpm, setCadenceSpm] = useState(0);
   const [lastNetAcc, setLastNetAcc] = useState(0);
-  const [intensityType, setIntensityType] = useState<CadenceIntensity>("IDLE");
   const [metMinutes, setMetMinutes] = useState(0);
   const [permissionState, setPermissionState] = useState<"unknown" | "granted" | "denied">("unknown");
   const [sensorSupported, setSensorSupported] = useState(true);
@@ -207,7 +205,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
       setTotalSteps(combinedSteps);
       setCadenceSpm(detail.cadenceSpm);
       setLastNetAcc(detail.lastNetAcc);
-      setIntensityType(conv.isValidMotion ? detail.intensityType : "IDLE");
       setMetMinutes(combinedMets);
       if (onStepsChange) {
         onStepsChange(combinedSteps, combinedMets);
@@ -321,7 +318,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
       setTotalSteps(dbBaseStepsRef.current);
       setCadenceSpm(0);
       setLastNetAcc(0);
-      setIntensityType("IDLE");
       setMetMinutes(dbBaseMetsRef.current);
       if (onStepsChange) {
         onStepsChange(dbBaseStepsRef.current, dbBaseMetsRef.current);

@@ -162,6 +162,9 @@ export interface TriadDailySummaryDTO {
   triadPillarsMet: number;
   stressRiskLevel: StressSeverity;
   sedentaryRiskStatus: "OPTIMAL" | "WASPADA" | "HIGH_SEDENTARY_RISK";
+  verifiedBreakCount?: number;
+  todaySteps?: number;
+  hasDailyCheckIn?: boolean;
 }
 
 export interface TriadHistoryPointDTO {

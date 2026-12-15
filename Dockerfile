@@ -40,6 +40,7 @@ RUN npm --prefix backend run build \
 ENV NODE_ENV=production \
     PORT=7860 \
     HOST=0.0.0.0 \
+    OLLAMA_ENABLED=true \
     OLLAMA_HOST=127.0.0.1:11434 \
     OLLAMA_BASE_URL=http://127.0.0.1:11434 \
     OLLAMA_MODEL=campusflow-coach \

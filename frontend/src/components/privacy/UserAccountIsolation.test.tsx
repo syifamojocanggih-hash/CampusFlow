@@ -16,6 +16,7 @@ function makeUser(id: string, email: string): UserProfileDTO {
     weeklyMetsTarget: 1500,
     currentStreakDays: 0,
     xpPoints: 0,
+    postureBaselineJson: null,
   };
 }
 

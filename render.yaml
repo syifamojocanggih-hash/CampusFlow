@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: campusflow-backend
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm --prefix backend ci --include=dev && npx --prefix backend prisma generate && npm --prefix backend run build
+    startCommand: npm --prefix backend run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      - key: OLLAMA_ENABLED
+        value: "false"
+      - key: OLLAMA_BASE_URL
+        value: https://kinksipak-campusflow-api.hf.space
+      - key: OLLAMA_MODEL
+        value: campusflow-coach
+      - key: OLLAMA_TIMEOUT_MS
+        value: "120000"
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+      - key: VAPID_SUBJECT
+        value: mailto:admin@campusflow.id
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: HF_TOKEN
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
