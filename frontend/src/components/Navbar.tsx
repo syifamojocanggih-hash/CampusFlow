@@ -6,12 +6,12 @@ import {
   Bot,
   History,
   Settings,
-  GraduationCap,
   Bell,
   Search,
   LogOut,
   User,
 } from "lucide-react";
+import { CampusFlowMark } from "@/components/BrandLogo";
 import { NotificationPopover } from "@/components/notifications/NotificationPopover";
 import type { TabKey } from "@/types";
 
@@ -40,10 +40,8 @@ export const DesktopSidebar: React.FC<NavbarProps> = ({
     <aside className="hidden lg:flex flex-col w-64 bg-[#FAF6F0] border-r border-[#E8DDCF] min-h-screen p-5 fixed top-0 left-0 bottom-0 z-30 justify-between select-none shadow-[2px_0_10px_rgba(74,59,44,0.05)]">
       <div className="space-y-6">
         {/* Brand Header */}
-        <div className="flex items-center gap-3 px-2">
-          <div className="w-10 h-10 rounded-xl bg-[#CFD8C4] flex items-center justify-center text-[#2F3A2E] shadow-xs">
-            <GraduationCap className="w-6 h-6" />
-          </div>
+        <div className="flex items-center gap-2.5 px-2">
+          <CampusFlowMark className="w-8 h-8 text-[#2F3A2E] shrink-0" />
           <div>
             <span className="font-heading font-extrabold text-lg text-[#2F3A2E] tracking-tight block">
               CampusFlow

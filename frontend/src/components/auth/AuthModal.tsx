@@ -2,13 +2,13 @@ import React, { useState, useEffect } from "react";
 import {
   X,
   ArrowRight,
-  GraduationCap,
   Zap,
   Clock,
   Eye,
   EyeOff,
   Check,
 } from "lucide-react";
+import { CampusFlowMark } from "@/components/BrandLogo";
 import { api } from "@/lib/api";
 import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 import type { UserProfileDTO } from "@/types";
@@ -187,10 +187,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* Top Brand + Mobile Close */}
           <div className="relative z-10 space-y-6">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#EFECE3] text-[#293E2D] flex items-center justify-center shadow-xs shrink-0">
-                  <GraduationCap className="w-5 h-5" />
-                </div>
+              <div className="flex items-center gap-2.5">
+                <CampusFlowMark className="w-7 h-7 text-[#FAF6F0] shrink-0" />
                 <span className="font-heading font-extrabold text-lg tracking-tight text-white">
                   CampusFlow
                 </span>

@@ -31,11 +31,14 @@ describe("PrivacyPolicyModal", () => {
     expect(screen.getByText(/Tanpa screenshot/i)).toBeInTheDocument();
     expect(screen.getByText(/MediaPipe WebGL\/WASM/i)).toBeInTheDocument();
     expect(screen.getByText(/DELETE \/api\/v1\/users\/me\/data/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /Pendahuluan/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /Retensi Data/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /Perubahan Kebijakan Privasi/i })).toBeInTheDocument();
 
     // Clicking a TOC item highlights it with active dark style
-    const cameraTocBtn = screen.getByRole("button", { name: /Kamera & Sensor/i });
-    fireEvent.click(cameraTocBtn);
-    expect(cameraTocBtn.className).toContain("bg-[#2F3A2E]");
+    const cookiesTocBtn = screen.getByRole("button", { name: /Cookies & Pelacakan/i });
+    fireEvent.click(cookiesTocBtn);
+    expect(cookiesTocBtn.className).toContain("bg-[#2F3A2E]");
 
     const acceptButtons = screen.getAllByRole("button", {
       name: /Saya Mengerti & Setuju/i,

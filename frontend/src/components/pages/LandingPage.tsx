@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import {
   Menu,
   X,
-  GraduationCap,
   ArrowRight,
   Footprints,
   Bot,
@@ -18,6 +17,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { CampusFlowMark } from "@/components/BrandLogo";
 import { PrivacyPolicyModal } from "@/components/privacy/PrivacyPolicyModal";
 import type { UserProfileDTO } from "@/types";
 
@@ -240,11 +240,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
             </button>
             <div
               onClick={() => scrollToSection("home")}
-              className="flex items-center gap-2.5 cursor-pointer select-none"
+              className="flex items-center gap-2 cursor-pointer select-none"
             >
-              <div className="w-9 h-9 rounded-2xl bg-[#CFD8C4] border border-[#BCC8AE] flex items-center justify-center text-[#2F3A2E] shadow-xs">
-                <GraduationCap className="w-5 h-5" />
-              </div>
+              <CampusFlowMark className="w-7 h-7 text-[#2F3A2E] shrink-0" />
               <span className="font-heading font-extrabold text-lg text-[#2F3A2E] tracking-tight">
                 CampusFlow
               </span>
@@ -759,7 +757,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterApp, onLoginSuc
       <footer className="border-t border-[#E8DDCF] bg-[#FAF6F0]/80 mt-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#636B60]">
           <div className="flex items-center gap-2 text-[#2F3A2E] font-bold">
-            <GraduationCap className="w-4 h-4 text-[#2F3A2E]" />
+            <CampusFlowMark className="w-4 h-4 text-[#2F3A2E] shrink-0" />
             <span>CampusFlow &mdash; Active Wellbeing &amp; Burnout Prevention</span>
           </div>
           <div className="flex items-center gap-4 flex-wrap justify-center">
