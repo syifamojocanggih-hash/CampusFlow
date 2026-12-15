@@ -13,6 +13,7 @@ import {
   shiftDateKey,
 } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
+import { getUserScopedKey } from "@/utils/userScopedStorage";
 import {
   getMimiSvg,
   STAGE_MAP,
@@ -94,8 +95,10 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
   const questsDateRef = useRef<string>(questsDate);
   const streakBoostDateRef = useRef<string | null>(streakBoostDate);
+  const questsDoneRef = useRef<[boolean, boolean, boolean]>(questsDone);
   questsDateRef.current = questsDate;
   streakBoostDateRef.current = streakBoostDate;
+  questsDoneRef.current = questsDone;
 
   const [autoVerified, setAutoVerified] = useState<[boolean, boolean, boolean]>([false, false, false]);
   const [completedHistoryDates, setCompletedHistoryDates] = useState<Set<string>>(new Set());
@@ -264,7 +267,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
         const verifiedBreaks = breaksRes?.data?.verifiedCount ?? 0;
         let localBreaks = 0;
         try {
-          const savedBreaks = localStorage.getItem("campusflow_verified_breaks");
+          const savedBreaks = localStorage.getItem(getUserScopedKey("campusflow_verified_breaks", userId));
           if (savedBreaks) localBreaks = Number(savedBreaks) || 0;
         } catch {}
         isBreakComplete = verifiedBreaks >= 1 || localBreaks >= 1;
@@ -274,7 +277,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       if (!isCheckinComplete) {
         let localCheckin = false;
         try {
-          const savedCheckin = localStorage.getItem("campusflow_last_checkin_date");
+          const savedCheckin = localStorage.getItem(getUserScopedKey("campusflow_last_checkin_date", userId));
           if (savedCheckin === todayIso) localCheckin = true;
         } catch {}
         isCheckinComplete = Boolean(wellbeingRes?.data?.checkedInToday) || localCheckin;
@@ -300,7 +303,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
         let localSteps = 0;
         try {
-          const savedSteps = localStorage.getItem("campusflow_pedometer_steps");
+          const savedSteps = localStorage.getItem(getUserScopedKey("campusflow_pedometer_steps", userId));
           if (savedSteps) localSteps = Number(savedSteps) || 0;
         } catch {}
 
@@ -317,11 +320,17 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       }
       if (backendStreak !== null) {
         const resolvedBackendStreak = backendStreak;
-        if (streakBoostDateRef.current === todayIso) {
+        const hasValidBoostToday =
+          streakBoostDateRef.current === todayIso && questsDoneRef.current.every(Boolean);
+        if (hasValidBoostToday) {
           setStreak((prev) => Math.max(prev, resolvedBackendStreak));
         } else {
+          if (streakBoostDateRef.current) {
+            setStreakBoostDate(null);
+          }
           setStreak(resolvedBackendStreak);
         }
+        window.dispatchEvent(new CustomEvent("campusflow:streak-updated"));
       }
 
       // Update 7-day completed history dates
@@ -539,6 +548,9 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       const nextStage = getStageIndex(nextStreak);
       setStreakBoostDate(todayIso);
       setStreak(nextStreak);
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("campusflow:streak-updated"));
+      }, 0);
 
       if (nextStage > prevStage) {
         setNote(`Hore! ${petName} tumbuh jadi ${STAGE_NAMES[nextStage]}! Makasih sudah konsisten.`);

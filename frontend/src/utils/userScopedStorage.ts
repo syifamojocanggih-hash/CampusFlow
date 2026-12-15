@@ -22,3 +22,41 @@ export function getUserScopedKey(baseKey: string, explicitUserId?: string | null
       : getStoredActiveUserId();
   return cleanId ? `${baseKey}_${cleanId}` : baseKey;
 }
+
+/**
+ * Menyelaraskan nilai streak antara backend (HistoryView) dan bonus misi harian Mimi Pet
+ * sehingga keduanya selalu menampilkan angka yang sama persis.
+ */
+export function resolveEffectiveStreakDays(
+  backendStreak: number,
+  todayDateKey: string,
+  explicitUserId?: string | null
+): number {
+  const safeBackend = Math.max(0, Math.floor(Number(backendStreak) || 0));
+  if (typeof localStorage === "undefined") return safeBackend;
+  try {
+    const raw = localStorage.getItem(
+      getUserScopedKey("campusflow_mimi_pet_state", explicitUserId)
+    );
+    if (!raw) return safeBackend;
+    const parsed = JSON.parse(raw) as {
+      streak?: number;
+      streakBoostDate?: string | null;
+      questsDone?: unknown[];
+    };
+    const allQuestsDone =
+      Array.isArray(parsed?.questsDone) &&
+      parsed.questsDone.length === 3 &&
+      parsed.questsDone.every(Boolean);
+    if (
+      parsed?.streakBoostDate === todayDateKey &&
+      allQuestsDone &&
+      typeof parsed.streak === "number"
+    ) {
+      return Math.max(safeBackend, Math.floor(parsed.streak));
+    }
+  } catch {
+    // Abaikan storage rusak
+  }
+  return safeBackend;
+}

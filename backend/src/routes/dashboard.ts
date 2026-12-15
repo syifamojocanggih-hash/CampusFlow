@@ -20,6 +20,7 @@ import {
   userReadCache,
 } from "../services/cache.ts";
 import { recordDashboardCacheMetric } from "../services/metrics.ts";
+import { recalculateUserStreakDays } from "../services/streakSync.ts";
 import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const dashboardRouter = Router();
@@ -101,6 +102,7 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
 
     if (!user) throw new AppError(404, "NOT_FOUND", "Pengguna tidak ditemukan.");
 
+    const syncedStreakDays = await recalculateUserStreakDays(userId, tz, user.currentStreakDays);
     const todayLog = logs.find((log) => formatCalendarDateKey(log.logDate, tz) === todayKey);
 
     const todaySedentaryHours = Math.max(
@@ -190,7 +192,7 @@ dashboardRouter.get("/triad", requireAuth, async (req: AuthenticatedRequest, res
         weeklyMetsTarget: user.weeklyMetsTarget,
         weeklyMseDays,
         weeklyMseTarget: CLINICAL_CONSTANTS.WEEKLY_MSE_TARGET_DAYS,
-        currentStreakDays: user.currentStreakDays,
+        currentStreakDays: syncedStreakDays,
         xpPoints: user.xpPoints,
       },
       history: logs.map((log) => ({
@@ -271,6 +273,8 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
 
   if (!user) throw new AppError(404, "NOT_FOUND", "Pengguna tidak ditemukan.");
 
+  const syncedStreakDays = await recalculateUserStreakDays(userId, tz, user.currentStreakDays);
+  const syncedUser = { ...user, currentStreakDays: syncedStreakDays };
   const todaySteps = todayActivities.reduce((sum, a) => sum + a.stepsCount, 0);
   const todayMets = Number(
     todayActivities.reduce((sum, a) => sum + a.calculatedMets, 0).toFixed(1)
@@ -281,7 +285,7 @@ dashboardRouter.get("/daily-summary", requireAuth, async (req: AuthenticatedRequ
   return {
     logDate: todayStr,
     dayOfWeek,
-    user,
+    user: syncedUser,
     burnout,
     academic: {
       courseCount: todaySchedules.length,

@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { History, Calendar, Flame, Award, Shield, Lock } from "lucide-react";
+import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { useAutoSleep } from "@/utils/autoSleepTracker";
+import { resolveEffectiveStreakDays } from "@/utils/userScopedStorage";
 import type { TriadHistoryPointDTO } from "@/types";
 
 export const HistoryView: React.FC = () => {
@@ -17,7 +19,8 @@ export const HistoryView: React.FC = () => {
     xpPoints: 0,
   });
 
-  useEffect(() => {
+  const refreshHistory = useCallback(() => {
+    const todayKey = getLocalDateKey();
     api
       .getTriadDashboard(14)
       .then((res) => {
@@ -25,7 +28,14 @@ export const HistoryView: React.FC = () => {
           setHistory(res.data.history);
         }
         if (res.data?.weeklySummary) {
-          setWeeklySummary(res.data.weeklySummary);
+          const summary = res.data.weeklySummary;
+          setWeeklySummary({
+            ...summary,
+            currentStreakDays: resolveEffectiveStreakDays(
+              summary.currentStreakDays,
+              todayKey
+            ),
+          });
         }
       })
       .catch(() => {
@@ -42,7 +52,27 @@ export const HistoryView: React.FC = () => {
       .catch(() => {
         setVerifiedBreaksCount(0);
       });
-  }, [autoSleep.sleepHours]);
+  }, []);
+
+  useEffect(() => {
+    refreshHistory();
+  }, [refreshHistory, autoSleep.sleepHours]);
+
+  useEffect(() => {
+    const handleSync = () => refreshHistory();
+    window.addEventListener("campusflow:wellbeing-submitted", handleSync);
+    window.addEventListener("campusflow:active-break-completed", handleSync);
+    window.addEventListener("campusflow:activity-logged", handleSync);
+    window.addEventListener("campusflow:streak-updated", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      window.removeEventListener("campusflow:wellbeing-submitted", handleSync);
+      window.removeEventListener("campusflow:active-break-completed", handleSync);
+      window.removeEventListener("campusflow:activity-logged", handleSync);
+      window.removeEventListener("campusflow:streak-updated", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [refreshHistory]);
 
   // Urutkan dari tanggal terbaru ke terlama (hanya data nyata dari database)
   const enrichedHistory = [...history]

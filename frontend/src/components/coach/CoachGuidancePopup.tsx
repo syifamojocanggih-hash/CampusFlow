@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  GripHorizontal,
   Maximize2,
   Minimize2,
   Smartphone,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { CoachGuidancePayload } from "@/components/pages/CoachView";
@@ -23,7 +23,25 @@ interface CoachGuidancePopupProps {
 }
 
 const PROGRESS_STORAGE_KEY = "campusflow_coach_guidance_progress_v1";
+const POS_STORAGE_KEY = "campusflow_coach_guidance_pos_v1";
 const getProgressStorageKey = () => getUserScopedKey(PROGRESS_STORAGE_KEY);
+const getPosStorageKey = () => getUserScopedKey(POS_STORAGE_KEY);
+
+interface DragPosition {
+  x: number;
+  y: number;
+}
+
+function clampPopupPosition(x: number, y: number, width: number, height: number): DragPosition {
+  if (typeof window === "undefined") return { x, y };
+  const pad = 8;
+  const maxX = Math.max(pad, window.innerWidth - width - pad);
+  const maxY = Math.max(pad, window.innerHeight - height - pad);
+  return {
+    x: Math.min(maxX, Math.max(pad, Math.round(x))),
+    y: Math.min(maxY, Math.max(pad, Math.round(y))),
+  };
+}
 
 interface StoredGuidanceProgress {
   title: string;
@@ -69,8 +87,84 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
   const [liveTodaySteps, setLiveTodaySteps] = useState<number>(0);
   const [stepStartSteps, setStepStartSteps] = useState<number | null>(null);
   const [sensorActiveNotice, setSensorActiveNotice] = useState<boolean>(false);
+  const [dragPos, setDragPos] = useState<DragPosition | null>(() => {
+    try {
+      const raw = localStorage.getItem(getPosStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<DragPosition>;
+      if (typeof parsed?.x === "number" && typeof parsed?.y === "number") {
+        return clampPopupPosition(parsed.x, parsed.y, 390, 240);
+      }
+    } catch {}
+    return null;
+  });
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const dragStartRef = useRef<{
+    startX: number;
+    startY: number;
+    initX: number;
+    initY: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const lastGuidanceTitleRef = useRef<string | null>(null);
   const notifiedStepRef = useRef<number>(-1);
+
+  useEffect(() => {
+    if (!dragPos || typeof window === "undefined") return;
+    const handleResize = () => {
+      const rect = cardRef.current?.getBoundingClientRect();
+      const w = rect?.width || 390;
+      const h = rect?.height || 240;
+      setDragPos((prev) => (prev ? clampPopupPosition(prev.x, prev.y, w, h) : null));
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [dragPos !== null]);
+
+  useEffect(() => {
+    if (!dragPos) return;
+    try {
+      localStorage.setItem(getPosStorageKey(), JSON.stringify(dragPos));
+    } catch {}
+  }, [dragPos]);
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.preventDefault();
+    setIsDragging(true);
+    dragStartRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initX: rect.left,
+      initY: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+
+    const handleMove = (moveEv: PointerEvent) => {
+      const origin = dragStartRef.current;
+      if (!origin) return;
+      const dx = moveEv.clientX - origin.startX;
+      const dy = moveEv.clientY - origin.startY;
+      setDragPos(clampPopupPosition(origin.initX + dx, origin.initY + dy, origin.width, origin.height));
+    };
+
+    const handleUp = () => {
+      setIsDragging(false);
+      dragStartRef.current = null;
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+    };
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+  };
 
   // Sync guidance & restore stored step progress
   useEffect(() => {
@@ -321,9 +415,8 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
         <div className="w-full max-w-xl bg-[#FCFBF8] border border-[#C8D4BC] rounded-[2rem] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200">
           <div className="px-6 py-4 bg-[#F3F6EF] border-b border-[#DDE6D6] flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DCE6D2] text-[#2F3A2E] text-[11px] font-extrabold">
-                <Sparkles className="w-3 h-3" />
-                <span>Arahan AI Coach ({completedCount}/{totalSteps} Tervalidasi)</span>
+              <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#DCE6D2] text-[#2F3A2E] text-[11px] font-extrabold">
+                <span>Langkah {completedCount}/{totalSteps}</span>
               </div>
               <h3 className="font-heading font-extrabold text-base text-[#1D3127]">
                 {guidance.title}
@@ -402,17 +495,29 @@ export const CoachGuidancePopup: React.FC<CoachGuidancePopupProps> = ({
   }
 
   return (
-    <div className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-40 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] bg-[#FCFBF8] border border-[#C8D4BC] rounded-3xl shadow-[0_18px_42px_-12px_rgba(36,59,46,0.25)] overflow-hidden animate-in slide-in-from-bottom-4 duration-200">
-      <div className="px-4 py-3 bg-[#F3F6EF] border-b border-[#DDE6D6] flex items-center justify-between gap-2">
+    <div
+      ref={cardRef}
+      style={dragPos ? { left: `${dragPos.x}px`, top: `${dragPos.y}px` } : undefined}
+      className={`fixed z-40 w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] bg-[#FCFBF8] border border-[#C8D4BC] rounded-3xl shadow-[0_18px_42px_-12px_rgba(36,59,46,0.25)] overflow-hidden ${
+        dragPos ? "" : "bottom-24 lg:bottom-6 right-4 sm:right-6 animate-in slide-in-from-bottom-4 duration-200"
+      } ${isDragging ? "ring-2 ring-[#4E8B57]/40 opacity-95" : ""}`}
+    >
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        title="Geser untuk memindahkan posisi"
+        className={`px-4 py-3 bg-[#F3F6EF] border-b border-[#DDE6D6] flex items-center justify-between gap-2 touch-none select-none ${
+          isDragging ? "cursor-grabbing" : "cursor-grab"
+        }`}
+      >
         <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#2F3A2E]">
-          <Sparkles className="w-3.5 h-3.5 text-[#4E8B57]" />
+          <GripHorizontal className="w-3.5 h-3.5 text-[#636B60] shrink-0" />
           <span>
             {allDone
-              ? `Semua Langkah Tervalidasi (${totalSteps}/${totalSteps})`
-              : `Arahan AI • Langkah ${activeIdx + 1} dari ${totalSteps}`}
+              ? `Semua Langkah Selesai (${totalSteps}/${totalSteps})`
+              : `Langkah ${activeIdx + 1} dari ${totalSteps}`}
           </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
           <button
             type="button"
             onClick={() => setIsExpanded(true)}

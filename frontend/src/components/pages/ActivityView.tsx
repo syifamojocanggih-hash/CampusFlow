@@ -190,10 +190,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
         {subTab === "pedometer" ? (
           <PedometerCard afterMainCard={weeklyConsistencyCard} />
         ) : (
-          <div className="space-y-6">
-            <CheckinView embedded={true} />
-            {weeklyConsistencyCard}
-          </div>
+          <CheckinView embedded={true} />
         )}
       </div>
     </div>

@@ -12,6 +12,7 @@ import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { recalculateTodayBurnoutLog } from "../services/burnoutSync.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 import { osLockService } from "../services/osLockService.ts";
+import { recalculateUserStreakDays } from "../services/streakSync.ts";
 import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const activeBreakRouter = Router();
@@ -59,9 +60,12 @@ activeBreakRouter.post(
         });
       }
 
-      // Sinkronkan DailyFussionLog hari terkait agar Recovery Score sesuai jenis peregangan langsung tercermin
+      // Sinkronkan DailyFussionLog & streak hari terkait agar Recovery Score dan Streak selalu selaras
       const tz = await getUserTimeZone(userId);
       const updatedBurnout = await recalculateTodayBurnoutLog(userId, startDateTime, tz);
+      if (parsed.poseVerified) {
+        await recalculateUserStreakDays(userId, tz);
+      }
       const stretchMeta = getStretchProtocolMeta(parsed.poseType);
       invalidateUserReadCache(userId);
 

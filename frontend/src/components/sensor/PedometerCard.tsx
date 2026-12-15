@@ -425,23 +425,6 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
               })}
             </div>
           </div>
-
-          {/* Real-time Conversion & Biomechanical Validation Status Strip */}
-          {(activityMode !== "WALKING" || !liveConversion.isValidMotion || rawSessionUnits > 0) && (
-            <div
-              className={`px-3.5 py-2 rounded-2xl border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${
-                liveConversion.isValidMotion
-                  ? "bg-[#F3F6EF] border-[#D4E2C8] text-[#2F3A2E]"
-                  : "bg-amber-50 border-amber-300 text-amber-900"
-              }`}
-            >
-              <span>{liveConversion.validationMessage}</span>
-              <span className="font-mono font-bold text-[#2B6638]">
-                {rawSessionUnits} {activeProfile.unitLabel} = {liveConversion.equivalentWalkingSteps} langkah setara
-                {liveConversion.elevationMeters > 0 ? ` · +${liveConversion.elevationMeters} m naik` : ""}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Interactive Campus Walking Route Map */}

@@ -37,6 +37,7 @@ import {
   unsubscribeWebPush,
 } from "@/utils/webPushClient";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
+import { soundscapePlayer } from "@/utils/soundscapePlayer";
 import { getUserScopedKey } from "@/utils/userScopedStorage";
 import { api } from "@/lib/api";
 import type { ActiveBreakStretchType } from "@/utils/poseHeuristics";
@@ -204,6 +205,7 @@ export function App() {
     autoSleepTracker.setActiveUser(null);
     privacyConsentManager.setActiveUser(null);
     void osScreenLock.disarmTimer();
+    soundscapePlayer.stop();
     resetCoachChatSession();
     setCoachActivityGuidance(null);
     setVisionPresetStretch(undefined);

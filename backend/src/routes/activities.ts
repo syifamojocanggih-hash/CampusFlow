@@ -13,6 +13,7 @@ import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { calculateActivityMets } from "../services/clinicalScoring.ts";
 import { invalidateUserReadCache } from "../services/cache.ts";
 import { syncDailyWellbeingAggregates } from "../services/dailyAggregation.ts";
+import { recalculateUserStreakDays } from "../services/streakSync.ts";
 import { getUserTimeZone } from "../services/userTimeZone.ts";
 
 export const activitiesRouter = Router();
@@ -94,6 +95,7 @@ activitiesRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res) =
   });
 
   await syncDailyWellbeingAggregates(userId, activityDateKey, tz);
+  await recalculateUserStreakDays(userId, tz);
   invalidateUserReadCache(userId);
   sendSuccess(res, activity, 201);
 });

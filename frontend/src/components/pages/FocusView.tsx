@@ -20,9 +20,12 @@ import {
 } from "lucide-react";
 import { VisionGuard } from "@/components/vision/VisionGuard";
 import { osScreenLock, useOsScreenLock } from "@/utils/osScreenLock";
+import {
+  soundscapePlayer,
+  useSoundscapePlayer,
+  type SoundscapeType,
+} from "@/utils/soundscapePlayer";
 import { api } from "@/lib/api";
-
-type SoundscapeType = "rain" | "lofi_chill" | "soft_piano" | "mellow_rhodes" | "acoustic_guitar";
 
 interface FocusTask {
   id: string;
@@ -210,14 +213,11 @@ export const FocusView: React.FC = () => {
     }
   }, [tasks]);
 
-  // 2. Study Soundscapes (Audio Rekaman Bebas Lisensi + Web Audio API)
-  const [isAudioPlaying, setIsAudioPlaying] = useState<boolean>(false);
-  const [soundscapeType, setSoundscapeType] = useState<SoundscapeType>("rain");
-  const [audioVolume, setAudioVolume] = useState<number>(0.25);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const noiseSourceRef = useRef<AudioNode | null>(null);
-  const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  // 2. Study Soundscapes (persisten di soundscapePlayer agar tidak mati saat pindah halaman)
+  const soundscape = useSoundscapePlayer();
+  const isAudioPlaying = soundscape.isPlaying;
+  const soundscapeType = soundscape.soundType;
+  const audioVolume = soundscape.volume;
 
   // Timer Tick Loop (berbasis wall-clock targetEndTimeMs agar akurat meski pindah halaman/tab)
   useEffect(() => {
@@ -287,131 +287,16 @@ export const FocusView: React.FC = () => {
     }
   }, [isTimerRunning, secondsRemaining, sessionDurationMins]);
 
-  // Clean Web Audio on Unmount
-  useEffect(() => {
-    return () => {
-      stopSoundscape();
-    };
-  }, []);
-
-  // Web Audio / Audio File Engine
-  const startSoundscape = (type: SoundscapeType, volume: number) => {
-    stopSoundscape();
-    const audioFiles: Record<SoundscapeType, string> = {
-      rain: "/audio/rain.ogg",
-      lofi_chill: "/audio/lofi_chill.ogg",
-      soft_piano: "/audio/soft_piano.ogg",
-      mellow_rhodes: "/audio/mellow_rhodes.ogg",
-      acoustic_guitar: "/audio/acoustic_guitar.ogg",
-    };
-
-    const fileUrl = audioFiles[type];
-    if (fileUrl) {
-      try {
-        const el = new Audio(fileUrl);
-        el.loop = true;
-        el.volume = Math.max(0, Math.min(1, volume));
-        audioElementRef.current = el;
-        setIsAudioPlaying(true);
-        void el.play().catch((err) => {
-          console.warn("Audio file gagal diputar, fallback ke sintesis lokal:", err);
-          if (audioElementRef.current === el) {
-            audioElementRef.current = null;
-          }
-          startSynthesizedSoundscape(volume);
-        });
-        return;
-      } catch {
-        // Fallback ke sintesis Web Audio di bawah
-      }
-    }
-
-    startSynthesizedSoundscape(volume);
-  };
-
-  const startSynthesizedSoundscape = (volume: number) => {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      audioContextRef.current = ctx;
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(volume, ctx.currentTime);
-      gain.connect(ctx.destination);
-      gainNodeRef.current = gain;
-
-      const bufferSize = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const output = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        output[i] = Math.random() * 2 - 1;
-      }
-      const whiteNoise = ctx.createBufferSource();
-      whiteNoise.buffer = noiseBuffer;
-      whiteNoise.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(550, ctx.currentTime);
-      whiteNoise.connect(filter);
-      filter.connect(gain);
-      whiteNoise.start();
-      noiseSourceRef.current = whiteNoise;
-      setIsAudioPlaying(true);
-    } catch (err) {
-      console.warn("Web Audio tidak dapat diputar:", err);
-      setIsAudioPlaying(false);
-    }
-  };
-
-  const stopSoundscape = () => {
-    if (audioElementRef.current) {
-      try {
-        audioElementRef.current.pause();
-        audioElementRef.current.currentTime = 0;
-      } catch {}
-      audioElementRef.current = null;
-    }
-    if (noiseSourceRef.current) {
-      try {
-        (noiseSourceRef.current as unknown as { stop?: () => void }).stop?.();
-      } catch {}
-      noiseSourceRef.current = null;
-    }
-    if (audioContextRef.current) {
-      try {
-        audioContextRef.current.close();
-      } catch {}
-      audioContextRef.current = null;
-    }
-    setIsAudioPlaying(false);
-  };
-
   const handleToggleAudio = () => {
-    if (isAudioPlaying) {
-      stopSoundscape();
-    } else {
-      startSoundscape(soundscapeType, audioVolume);
-    }
+    soundscapePlayer.toggle();
   };
 
   const handleChangeSoundType = (type: SoundscapeType) => {
-    setSoundscapeType(type);
-    if (isAudioPlaying) {
-      startSoundscape(type, audioVolume);
-    }
+    soundscapePlayer.setSoundType(type);
   };
 
   const handleVolumeChange = (vol: number) => {
-    setAudioVolume(vol);
-    if (audioElementRef.current) {
-      audioElementRef.current.volume = Math.max(0, Math.min(1, vol));
-    }
-    if (gainNodeRef.current && audioContextRef.current) {
-      gainNodeRef.current.gain.setValueAtTime(vol, audioContextRef.current.currentTime);
-    }
+    soundscapePlayer.setVolume(vol);
   };
 
   const handleSelectPreset = (mins: number) => {
