@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ClipboardCheck, Moon, Check, Smartphone, Activity, Sparkles } from "lucide-react";
+import { ArrowRight, Moon, Check, Smartphone, Activity } from "lucide-react";
 import { getLocalDateKey } from "../../../../shared/date/localDate.ts";
 import { api } from "@/lib/api";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
@@ -8,7 +8,6 @@ import {
   autoSleepTracker,
   useAutoSleep,
   getSleepSourceLabel,
-  getSleepClinicalMeta,
 } from "@/utils/autoSleepTracker";
 
 interface CheckinViewProps {
@@ -68,25 +67,13 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
     <div className="space-y-6 w-full pb-10">
       {/* Header (Hidden when embedded in unified Activity view) */}
       {!embedded && (
-        <div className="learnova-card p-6 border-[#E8DDCF] flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center shrink-0 shadow-xs">
-              <ClipboardCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-heading font-extrabold text-xl text-[#2F3A2E]">
-                  Check-in Harian
-                </h2>
-                <span className="text-[10px] bg-[#E8DDCF] text-[#2F3A2E] font-extrabold px-2.5 py-0.5 rounded-full border border-[#E8DDCF]">
-                  30 Detik
-                </span>
-              </div>
-              <p className="text-xs text-[#636B60] mt-0.5">
-                Evaluasi tingkat stres &amp; waktu tidur harian untuk rekomendasi dari AI Coach.
-              </p>
-            </div>
-          </div>
+        <div className="space-y-1">
+          <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#1E2E24] tracking-tight">
+            Check-in Harian
+          </h2>
+          <p className="text-xs text-[#636B60]">
+            Isi singkat, lalu AI Coach menyesuaikan saran untukmu.
+          </p>
         </div>
       )}
 
@@ -102,222 +89,285 @@ export const CheckinView: React.FC<CheckinViewProps> = ({ embedded = false }) =>
             Data kebugaran Anda telah diperbarui. Kunjungi tab <strong>AI Coach</strong> untuk melihat rekomendasi aktivitas fisik hari ini.
           </p>
           <button
+            type="button"
             onClick={() => setSubmitted(false)}
-            className="text-xs font-bold text-[#2F3A2E] underline pt-2"
+            className="text-xs font-bold text-[#2F3A2E] underline pt-2 cursor-pointer"
           >
             Isi Ulang Formulir
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Card 1: Sleep Hours (Auto-Populated by Passive Overnight Tracker) */}
-          <div className="learnova-card p-5 sm:p-6 space-y-4 border-[#E8DDCF]">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#2F3A2E]">
-                <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center">
-                  <Moon className="w-4 h-4" />
+        <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
+          {/* Row 1: Sleep Hours & Non-Academic Screen Time (2 Columns) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+            {/* Card 1: Sleep Hours */}
+            <div className="learnova-card p-5 sm:p-6 flex flex-col justify-between gap-4 border-[#E8DDCF]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#ECEAF6] text-[#5B5288] flex items-center justify-center shrink-0">
+                    <Moon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="font-heading font-extrabold text-sm text-[#2F3A2E] block leading-tight">
+                      Durasi Tidur Semalam
+                    </span>
+                    <span className="text-[11px] text-[#636B60] block mt-0.5 truncate">
+                      {autoSleep.sleepHours > 0
+                        ? `Target 7–9 jam · ${getSleepSourceLabel(autoSleep.source)}`
+                        : "Target 7–9 jam · terisi otomatis dari inaktivitas malam"}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-baseline gap-1 shrink-0">
+                  <input
+                    type="number"
+                    min="0"
+                    max="24"
+                    step="0.1"
+                    value={sleepHours}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      handleSleepHoursChange(val === "" ? ("" as unknown as number) : parseFloat(val));
+                    }}
+                    className="w-12 text-right font-heading font-extrabold text-2xl text-[#1E2E24] bg-transparent focus:outline-none focus:bg-[#FAF6F0] rounded-lg px-1 sensor-num"
+                    aria-label="Ketik durasi tidur dalam jam"
+                  />
+                  <span className="text-xs font-medium text-[#636B60] select-none">jam</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  type="range"
+                  min="0"
+                  max="16"
+                  step="0.5"
+                  value={
+                    typeof sleepHours === "number" && !isNaN(sleepHours)
+                      ? Math.min(16, Math.max(0, sleepHours))
+                      : 0
+                  }
+                  onChange={(e) => handleSleepHoursChange(parseFloat(e.target.value))}
+                  className="w-full accent-[#5D5491] h-2 bg-[#EFECE5] rounded-lg cursor-pointer"
+                />
+                <div className="flex justify-between text-[11px] text-[#636B60]">
+                  <span>Kurang (&lt;7)</span>
+                  <span className="text-[#2F3A2E] font-extrabold">Optimal (7–9)</span>
+                  <span>Lebih (&gt;9)</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="px-2.5 py-1 rounded-xl bg-[#FAF6F0] border border-[#ECE5DA] text-[#636B60]">
+                  Layar mati <strong className="text-[#2F3A2E] font-mono">{autoSleep.bedTime}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-[#FAF6F0] border border-[#ECE5DA] text-[#636B60]">
+                  Bangun <strong className="text-[#2F3A2E] font-mono">{autoSleep.wakeTime}</strong>
+                </span>
+                <span className="px-2.5 py-1 rounded-xl bg-[#FAF6F0] border border-[#ECE5DA] text-[#636B60]">
+                  Recovery <strong className="text-[#2F3A2E]">+{autoSleep.recoveryPoints}/40 poin</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Card 2: Recreational Screen Time */}
+            <div className="learnova-card p-5 sm:p-6 flex flex-col justify-between gap-4 border-[#E8DDCF]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#EBF2F7] text-[#2B5A7E] flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="font-heading font-extrabold text-sm text-[#2F3A2E] block leading-tight">
+                      Waktu Layar Hiburan
+                    </span>
+                    <span className="text-[11px] text-[#636B60] block mt-0.5">
+                      Non-akademik
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-baseline gap-1 shrink-0">
+                  <input
+                    type="number"
+                    min="0"
+                    max="24"
+                    step="0.1"
+                    value={screenHours}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setScreenHours(val === "" ? ("" as unknown as number) : parseFloat(val));
+                    }}
+                    className="w-16 text-right font-heading font-extrabold text-2xl text-[#1E2E24] bg-transparent focus:outline-none focus:bg-[#FAF6F0] rounded-lg px-1 sensor-num"
+                    aria-label="Ketik waktu layar non-akademik dalam jam"
+                  />
+                  <span className="text-xs font-medium text-[#636B60] select-none">jam</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  type="range"
+                  min="0"
+                  max="16"
+                  step="0.5"
+                  value={
+                    typeof screenHours === "number" && !isNaN(screenHours)
+                      ? Math.min(16, Math.max(0, screenHours))
+                      : 0
+                  }
+                  onChange={(e) => setScreenHours(parseFloat(e.target.value))}
+                  className="w-full accent-[#2D5F8B] h-2 bg-[#EFECE5] rounded-lg cursor-pointer"
+                />
+                <div className="flex justify-between text-[11px] text-[#636B60]">
+                  <span>Rendah (&lt;2)</span>
+                  <span className="text-[#2F3A2E] font-extrabold">Sedang (2–4)</span>
+                  <span>Tinggi (&gt;4)</span>
+                </div>
+              </div>
+
+              <div className="px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#ECE5DA] text-[11px] text-[#636B60]">
+                Media sosial, game, atau video streaming di luar perkuliahan dan tugas kampus.
+              </div>
+            </div>
+          </div>
+
+          {/* Row 2: PSS-4 Stress Evaluation (Left 8 cols) + Recovery Preview Panel (Right 4 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+            {/* Card 3: PSS-4 Questionnaire */}
+            <div className="lg:col-span-8 learnova-card p-5 sm:p-6 space-y-5 border-[#E8DDCF]">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#F7EBEE] text-[#9E4A5E] flex items-center justify-center shrink-0">
+                  <Activity className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="block">Durasi Tidur Semalam (Target 7.0–9.0 Jam)</span>
-                  <span className="text-[10px] font-bold text-[#2F3A2E] flex items-center gap-1 mt-0.5">
-                    <Sparkles className="w-3 h-3" />
-                    Terisi Otomatis ({getSleepSourceLabel(autoSleep.source)}: {autoSleep.bedTime} &rarr;{" "}
-                    {autoSleep.wakeTime})
-                  </span>
+                  <h3 className="font-heading font-extrabold text-sm text-[#2F3A2E] leading-tight">
+                    Evaluasi Tingkat Stres
+                  </h3>
+                  <p className="text-[11px] text-[#636B60] mt-0.5">
+                    24 jam terakhir &bull; 1 = tidak pernah, 5 = sangat sering
+                  </p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 bg-[#FAF6F0] focus-within:bg-white border border-[#E8DDCF] focus-within:border-[#4A3B2C] rounded-xl px-2.5 py-1 transition-all shadow-xs">
-                <input
-                  type="number"
-                  min="0"
-                  max="24"
-                  step="0.1"
-                  value={sleepHours}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    handleSleepHoursChange(val === "" ? ("" as unknown as number) : parseFloat(val));
-                  }}
-                  className="w-14 text-center font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E] bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  aria-label="Ketik durasi tidur dalam jam"
-                />
-                <span className="font-heading font-extrabold text-xs sm:text-sm text-[#2F3A2E] select-none pr-0.5">
-                  Jam
-                </span>
+
+              <div className="space-y-4">
+                {[
+                  "1. Seberapa sering Anda merasa tidak mampu mengendalikan hal penting?",
+                  "2. Seberapa sering Anda merasa yakin pada kemampuan mengatasi masalah pribadi?",
+                  "3. Seberapa sering Anda merasa segala hal berjalan sesuai keinginan?",
+                  "4. Seberapa sering Anda merasa beban dan kesulitan menumpuk begitu tinggi?",
+                ].map((q, idx) => (
+                  <div key={idx} className="space-y-2">
+                    <p className="text-xs font-semibold text-[#2F3A2E] leading-snug">{q}</p>
+                    <div className="grid grid-cols-5 gap-2">
+                      {[1, 2, 3, 4, 5].map((val) => {
+                        const isSelected = answers[idx] === val;
+                        return (
+                          <button
+                            type="button"
+                            key={val}
+                            onClick={() => {
+                              const next = [...answers] as [number, number, number, number];
+                              next[idx] = val;
+                              setAnswers(next);
+                            }}
+                            className={`py-2.5 rounded-xl text-center text-xs font-bold transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#394D38] text-white border border-[#394D38] font-extrabold shadow-xs"
+                                : "bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] hover:bg-white"
+                            }`}
+                          >
+                            {val}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* Auto-Detection Telemetry Summary Strip */}
-            <div className="p-3 rounded-2xl bg-[#FAF6F0] border border-[#E8DDCF] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 text-[#636B60]">
-                <span>
-                  Layar Mati: <strong className="text-[#2F3A2E] font-mono">{autoSleep.bedTime}</strong>
-                </span>
-                <span>&bull;</span>
-                <span>
-                  Bangun: <strong className="text-[#2F3A2E] font-mono">{autoSleep.wakeTime}</strong>
-                </span>
-                <span>&bull;</span>
-                <span>
-                  Recovery: <strong className="text-[#2F3A2E]">+{autoSleep.recoveryPoints}/40 Poin</strong>
-                </span>
-              </div>
-              <span
-                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                  getSleepClinicalMeta(autoSleep.clinicalStatus).badgeStyle
-                }`}
-              >
-                {getSleepClinicalMeta(autoSleep.clinicalStatus).label}
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="16"
-              step="0.5"
-              value={typeof sleepHours === "number" && !isNaN(sleepHours) ? Math.min(16, Math.max(0, sleepHours)) : 0}
-              onChange={(e) => handleSleepHoursChange(parseFloat(e.target.value))}
-              className="w-full accent-[#4A3B2C] h-2 bg-[#FAF6F0] rounded-lg cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] text-[#636B60]">
-              <span>Kurang (&lt; 7h)</span>
-              <span className="text-[#2F3A2E] font-extrabold">Optimal (7–9h)</span>
-              <span>Lebih (&gt; 9h)</span>
-            </div>
-          </div>
-
-          {/* Card 2: Recreational Screen Time */}
-          <div className="learnova-card p-5 sm:p-6 space-y-4 border-[#E8DDCF]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#2F3A2E] min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#E8DDCF] text-[#2F3A2E] flex items-center justify-center shrink-0">
-                  <Smartphone className="w-4 h-4" />
-                </div>
-                <span className="leading-snug">Waktu Layar Non-Akademik / Hiburan</span>
-              </div>
-              <div className="flex items-center gap-1.5 bg-[#FAF6F0] focus-within:bg-white border border-[#E8DDCF] focus-within:border-[#4A3B2C] rounded-xl px-2.5 py-1 transition-all shadow-xs shrink-0">
-                <input
-                  type="number"
-                  min="0"
-                  max="24"
-                  step="0.1"
-                  value={screenHours}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setScreenHours(val === "" ? ("" as unknown as number) : parseFloat(val));
-                  }}
-                  className="w-14 text-center font-heading font-extrabold text-base sm:text-lg text-[#2F3A2E] bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  aria-label="Ketik waktu layar non-akademik dalam jam"
-                />
-                <span className="font-heading font-extrabold text-xs sm:text-sm text-[#2F3A2E] select-none pr-0.5">
-                  Jam
-                </span>
-              </div>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="16"
-              step="0.5"
-              value={typeof screenHours === "number" && !isNaN(screenHours) ? Math.min(16, Math.max(0, screenHours)) : 0}
-              onChange={(e) => setScreenHours(parseFloat(e.target.value))}
-              className="w-full accent-[#4A3B2C] h-2 bg-[#FAF6F0] rounded-lg cursor-pointer"
-            />
-            <p className="text-[11px] text-[#636B60]">
-              Media sosial, game, atau video streaming di luar perkuliahan dan tugas kampus.
-            </p>
-          </div>
-
-          {/* Card 3: PSS-4 Questionnaire */}
-          <div className="learnova-card p-5 sm:p-6 space-y-5 border-[#E8DDCF]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E8DDCF] pb-3 gap-1">
-              <h3 className="font-heading font-extrabold text-sm text-[#2F3A2E]">
-                Evaluasi Tingkat Stres (24 Jam Terakhir)
-              </h3>
-            </div>
-
-            {[
-              "1. Seberapa sering Anda merasa tidak mampu mengendalikan hal penting?",
-              "2. Seberapa sering Anda merasa yakin pada kemampuan mengatasi masalah pribadi?",
-              "3. Seberapa sering Anda merasa segala hal berjalan sesuai keinginan?",
-              "4. Seberapa sering Anda merasa beban dan kesulitan menumpuk begitu tinggi?",
-            ].map((q, idx) => (
-              <div key={idx} className="space-y-2.5 pt-1">
-                <p className="text-xs font-semibold text-[#2F3A2E] leading-snug">{q}</p>
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-                  {[1, 2, 3, 4, 5].map((val) => (
-                    <button
-                      type="button"
-                      key={val}
-                      onClick={() => {
-                        const next = [...answers] as [number, number, number, number];
-                        next[idx] = val;
-                        setAnswers(next);
-                      }}
-                      className={`py-2 rounded-xl text-center text-xs font-bold transition-all ${
-                        answers[idx] === val
-                          ? "bg-[#CFD8C4] text-[#2F3A2E] font-extrabold border border-[#BCC8AE] shadow-softPill scale-102"
-                          : "bg-[#FAF6F0] border border-[#E8DDCF] text-[#2F3A2E] hover:bg-white"
-                      }`}
-                    >
-                      {val}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-
-            {/* Live Diagnostic & Recovery Preview */}
+            {/* Card 4: Dark Green Recovery Preview & Submit */}
             {(() => {
-              const numSleep = typeof sleepHours === "number" && !isNaN(sleepHours) ? sleepHours : parseFloat(String(sleepHours)) || 0;
-              const numScreen = typeof screenHours === "number" && !isNaN(screenHours) ? screenHours : parseFloat(String(screenHours)) || 0;
+              const numSleep =
+                typeof sleepHours === "number" && !isNaN(sleepHours)
+                  ? sleepHours
+                  : parseFloat(String(sleepHours)) || 0;
+              const numScreen =
+                typeof screenHours === "number" && !isNaN(screenHours)
+                  ? screenHours
+                  : parseFloat(String(screenHours)) || 0;
               const stressSum = answers.reduce((a, b) => a + b, 0);
 
-              const sleepLabel = numSleep >= 7 && numSleep <= 9 ? "+40 Poin (Optimal)" : numSleep >= 6 ? "+25 Poin (Cukup)" : numSleep > 9 ? "+30 Poin (Lebih)" : "+10 Poin (Kurang)";
-              const screenLabel = numScreen <= 4 ? "Aman (Rendah)" : numScreen <= 7 ? "Moderat" : "Tinggi (Kelelahan)";
-              const stressLabel = stressSum <= 10 ? "Rendah (Rileks)" : stressSum <= 15 ? "Sedang (Wajar)" : "Tinggi (Stres)";
+              const sleepLabel =
+                numSleep <= 0
+                  ? "Belum terdata"
+                  : numSleep >= 7 && numSleep <= 9
+                  ? "+40 Poin (Optimal)"
+                  : numSleep >= 6
+                  ? "+25 Poin (Cukup)"
+                  : numSleep > 9
+                  ? "+30 Poin (Lebih)"
+                  : "+10 Poin (Kurang)";
+              const screenLabel =
+                numScreen <= 4
+                  ? "Aman (Rendah)"
+                  : numScreen <= 7
+                  ? "Moderat"
+                  : "Tinggi (Kelelahan)";
+              const stressLabel =
+                stressSum <= 10
+                  ? "Rendah (Rileks)"
+                  : stressSum <= 15
+                  ? "Sedang (Wajar)"
+                  : "Tinggi (Stres)";
 
               return (
-                <div className="bg-[#FAF6F0] rounded-2xl p-4 border border-[#E8DDCF] space-y-3 mt-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-[#2F3A2E]" />
-                      <span className="font-heading font-extrabold text-xs text-[#2F3A2E]">
-                        Pratinjau Kebugaran &amp; Pemulihan Instan
-                      </span>
+                <div className="lg:col-span-4 rounded-[1.5rem] bg-[#1F3527] text-white p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-[0_12px_30px_-8px_rgba(31,53,39,0.35)]">
+                  <div className="space-y-4">
+                    <h3 className="font-heading font-extrabold text-base text-white">
+                      Pratinjau Pemulihan
+                    </h3>
+
+                    <div className="space-y-3">
+                      <div className="p-3.5 rounded-2xl bg-white/10 border border-white/10">
+                        <span className="text-[11px] text-[#B7C7BA] block mb-0.5">
+                          Pemulihan tidur
+                        </span>
+                        <strong className="text-sm font-heading font-extrabold text-white">
+                          {sleepLabel}
+                        </strong>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-white/10 border border-white/10">
+                        <span className="text-[11px] text-[#B7C7BA] block mb-0.5">
+                          Layar hiburan
+                        </span>
+                        <strong className="text-sm font-heading font-extrabold text-white">
+                          {screenLabel}
+                        </strong>
+                      </div>
+
+                      <div className="p-3.5 rounded-2xl bg-white/10 border border-white/10">
+                        <span className="text-[11px] text-[#B7C7BA] block mb-0.5">
+                          Stres (PSS-4)
+                        </span>
+                        <strong className="text-sm font-heading font-extrabold text-white">
+                          {stressLabel}
+                        </strong>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs">
-                    <div className="p-2.5 rounded-xl bg-white border border-[#E8DDCF]">
-                      <span className="text-[10px] text-[#636B60] block mb-0.5">Pemulihan Tidur</span>
-                      <strong className="text-xs font-heading font-extrabold text-[#2F3A2E]">
-                        {sleepLabel}
-                      </strong>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-[#E8DDCF]">
-                      <span className="text-[10px] text-[#636B60] block mb-0.5">Beban Layar Hiburan</span>
-                      <strong className="text-xs font-heading font-extrabold text-[#2F3A2E]">
-                        {screenLabel}
-                      </strong>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-[#E8DDCF]">
-                      <span className="text-[10px] text-[#636B60] block mb-0.5">Tingkat Stres PSS-4</span>
-                      <strong className="text-xs font-heading font-extrabold text-[#2F3A2E]">
-                        {stressLabel}
-                      </strong>
-                    </div>
-                  </div>
+                  <button
+                    type="submit"
+                    className="w-full bg-[#F4CE52] hover:bg-[#EBC038] text-[#1E2E24] font-extrabold text-xs sm:text-[13px] py-3.5 px-4 rounded-2xl transition-all shadow-sm flex items-center justify-center gap-2 text-center cursor-pointer"
+                  >
+                    <span>Simpan &amp; Analisis Rekomendasi AI Coach</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </button>
                 </div>
               );
             })()}
-
-            <button
-              type="submit"
-              className="w-full mt-4 bg-[#E8DDCF] hover:bg-[#CFD8C4] active:bg-[#CFD8C4] text-[#2F3A2E] font-extrabold text-xs sm:text-sm py-3.5 rounded-2xl transition-all shadow-softPill flex items-center justify-center gap-2 border border-[#E8DDCF]"
-            >
-              Simpan &amp; Analisis Rekomendasi AI Coach
-            </button>
           </div>
         </form>
       )}

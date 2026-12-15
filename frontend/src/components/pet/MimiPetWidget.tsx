@@ -47,6 +47,7 @@ interface PersistedPetState {
   questsDone?: [boolean, boolean, boolean];
   questsDate?: string;
   streakBoostDate?: string | null;
+  todayCountedInBackend?: boolean;
   freeze?: number;
   petName?: string;
 }
@@ -93,12 +94,20 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
     return parsed?.streakBoostDate === initialToday ? initialToday : null;
   });
 
+  const [todayCountedInBackend, setTodayCountedInBackend] = useState<boolean>(() => {
+    const parsed = readPersistedPetState(storageKey);
+    return parsed?.questsDate === initialToday ? Boolean(parsed?.todayCountedInBackend) : false;
+  });
+
   const questsDateRef = useRef<string>(questsDate);
   const streakBoostDateRef = useRef<string | null>(streakBoostDate);
   const questsDoneRef = useRef<[boolean, boolean, boolean]>(questsDone);
+  const backendStreakRef = useRef<number>(0);
+  const todayCountedInBackendRef = useRef<boolean>(todayCountedInBackend);
   questsDateRef.current = questsDate;
   streakBoostDateRef.current = streakBoostDate;
   questsDoneRef.current = questsDone;
+  todayCountedInBackendRef.current = todayCountedInBackend;
 
   const [autoVerified, setAutoVerified] = useState<[boolean, boolean, boolean]>([false, false, false]);
   const [completedHistoryDates, setCompletedHistoryDates] = useState<Set<string>>(new Set());
@@ -168,6 +177,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           : [false, false, false]
       );
       setStreakBoostDate(parsed.streakBoostDate === todayIso ? todayIso : null);
+      setTodayCountedInBackend(isSameDay ? Boolean(parsed.todayCountedInBackend) : false);
       setFreeze(typeof parsed.freeze === "number" ? parsed.freeze : 1);
       setPetName(
         typeof parsed.petName === "string" && parsed.petName.trim()
@@ -179,6 +189,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       setQuestsDate(todayIso);
       setQuestsDone([false, false, false]);
       setStreakBoostDate(null);
+      setTodayCountedInBackend(false);
       setFreeze(1);
       setPetName("Mimi");
     }
@@ -193,12 +204,14 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
         questsDone,
         questsDate,
         streakBoostDate,
+        todayCountedInBackend,
         freeze,
         petName,
       };
       localStorage.setItem(storageKey, JSON.stringify(payload));
+      window.dispatchEvent(new CustomEvent("campusflow:streak-updated"));
     } catch {}
-  }, [storageKey, streak, questsDone, questsDate, streakBoostDate, freeze, petName]);
+  }, [storageKey, streak, questsDone, questsDate, streakBoostDate, todayCountedInBackend, freeze, petName]);
 
   // Save position to localStorage
   useEffect(() => {
@@ -227,6 +240,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       let isBreakComplete = false;
       let isCheckinComplete = false;
       let isMovementComplete = false;
+      let hasAnyBackendActivityToday = false;
       let backendStreak: number | null = null;
 
       // 0. Primary: Fetch unified daily summary from backend MySQL API
@@ -239,9 +253,18 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           }
           if ((d.activeBreaks?.verifiedCount ?? 0) > 0 || (d.burnout?.verifiedBreakCount ?? 0) > 0) {
             isBreakComplete = true;
+            hasAnyBackendActivityToday = true;
           }
           if (Boolean(d.wellbeing?.checkedInToday)) {
             isCheckinComplete = true;
+            hasAnyBackendActivityToday = true;
+          }
+          if (
+            (d.activity?.sessionsCount ?? 0) > 0 ||
+            (d.activity?.steps ?? 0) > 0 ||
+            (d.activity?.mvpaMinutes ?? 0) > 0
+          ) {
+            hasAnyBackendActivityToday = true;
           }
           if ((d.activity?.steps ?? 0) >= 3000 || (d.activity?.mvpaMinutes ?? 0) >= 30) {
             isMovementComplete = true;
@@ -265,6 +288,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       // 1. Istirahat mata 20-20-20 (Verified Active Breaks >= 1)
       if (!isBreakComplete) {
         const verifiedBreaks = breaksRes?.data?.verifiedCount ?? 0;
+        if (verifiedBreaks > 0) hasAnyBackendActivityToday = true;
         let localBreaks = 0;
         try {
           const savedBreaks = localStorage.getItem(getUserScopedKey("campusflow_verified_breaks", userId));
@@ -275,6 +299,7 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
       // 2. Check-in PSS & Relaksasi
       if (!isCheckinComplete) {
+        if (wellbeingRes?.data?.checkedInToday) hasAnyBackendActivityToday = true;
         let localCheckin = false;
         try {
           const savedCheckin = localStorage.getItem(getUserScopedKey("campusflow_last_checkin_date", userId));
@@ -300,6 +325,10 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           0
         );
         const triadMvpa = triadRes?.data?.today?.totalMvpaMinutes ?? 0;
+        const triadSteps = triadRes?.data?.today?.todaySteps ?? 0;
+        if (todayActivities.length > 0 || triadMvpa > 0 || triadSteps > 0) {
+          hasAnyBackendActivityToday = true;
+        }
 
         let localSteps = 0;
         try {
@@ -315,31 +344,43 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       // - Untuk akun baru / hari biasa, ikuti backendStreak (termasuk 0 agar tidak bocor dari akun lain)
       // - Jika hari ini user sudah menuntaskan 3/3 misi secara manual (streakBoostDate === todayIso),
       //   pertahankan nilai tertinggi agar bonus +1 hari ini tidak di-overwrite turun oleh polling 15 detik.
+      // Update 7-day completed history dates
+      const historyDates = new Set<string>();
+      if (Array.isArray(triadRes?.data?.history)) {
+        for (const h of triadRes.data.history) {
+          if (h.logDate) historyDates.add(h.logDate.slice(0, 10));
+        }
+        setCompletedHistoryDates(historyDates);
+      }
+
+      const countedTodayInBackend =
+        hasAnyBackendActivityToday ||
+        isBreakComplete ||
+        isCheckinComplete ||
+        isMovementComplete ||
+        historyDates.has(todayIso);
+      setTodayCountedInBackend(countedTodayInBackend);
+      todayCountedInBackendRef.current = countedTodayInBackend;
+
       if (backendStreak === null && typeof triadRes?.data?.weeklySummary?.currentStreakDays === "number") {
         backendStreak = triadRes.data.weeklySummary.currentStreakDays;
       }
       if (backendStreak !== null) {
         const resolvedBackendStreak = backendStreak;
-        const hasValidBoostToday =
-          streakBoostDateRef.current === todayIso && questsDoneRef.current.every(Boolean);
-        if (hasValidBoostToday) {
-          setStreak((prev) => Math.max(prev, resolvedBackendStreak));
+        backendStreakRef.current = resolvedBackendStreak;
+        const hasManualBoostToday =
+          !countedTodayInBackend &&
+          streakBoostDateRef.current === todayIso &&
+          questsDoneRef.current.every(Boolean);
+
+        if (hasManualBoostToday) {
+          setStreak(resolvedBackendStreak + 1);
         } else {
           if (streakBoostDateRef.current) {
             setStreakBoostDate(null);
           }
           setStreak(resolvedBackendStreak);
         }
-        window.dispatchEvent(new CustomEvent("campusflow:streak-updated"));
-      }
-
-      // Update 7-day completed history dates
-      if (Array.isArray(triadRes?.data?.history)) {
-        const dates = new Set<string>();
-        for (const h of triadRes.data.history) {
-          if (h.logDate) dates.add(h.logDate.slice(0, 10));
-        }
-        setCompletedHistoryDates(dates);
       }
 
       setAutoVerified([isMovementComplete, isBreakComplete, isCheckinComplete]);
@@ -544,13 +585,16 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
 
     if (newDoneCount === 3) {
       const prevStage = getStageIndex(streak);
-      const nextStreak = streak + 1;
+      const alreadyCountedToday =
+        todayCountedInBackendRef.current || streakBoostDateRef.current === todayIso;
+      const nextStreak = alreadyCountedToday
+        ? Math.max(1, backendStreakRef.current || streak)
+        : backendStreakRef.current + 1;
       const nextStage = getStageIndex(nextStreak);
-      setStreakBoostDate(todayIso);
+      if (!todayCountedInBackendRef.current) {
+        setStreakBoostDate(todayIso);
+      }
       setStreak(nextStreak);
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent("campusflow:streak-updated"));
-      }, 0);
 
       if (nextStage > prevStage) {
         setNote(`Hore! ${petName} tumbuh jadi ${STAGE_NAMES[nextStage]}! Makasih sudah konsisten.`);

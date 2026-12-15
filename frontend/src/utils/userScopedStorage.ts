@@ -42,6 +42,7 @@ export function resolveEffectiveStreakDays(
     const parsed = JSON.parse(raw) as {
       streak?: number;
       streakBoostDate?: string | null;
+      todayCountedInBackend?: boolean;
       questsDone?: unknown[];
     };
     const allQuestsDone =
@@ -49,11 +50,11 @@ export function resolveEffectiveStreakDays(
       parsed.questsDone.length === 3 &&
       parsed.questsDone.every(Boolean);
     if (
+      !parsed?.todayCountedInBackend &&
       parsed?.streakBoostDate === todayDateKey &&
-      allQuestsDone &&
-      typeof parsed.streak === "number"
+      allQuestsDone
     ) {
-      return Math.max(safeBackend, Math.floor(parsed.streak));
+      return safeBackend + 1;
     }
   } catch {
     // Abaikan storage rusak

@@ -122,10 +122,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleDemoLogin = async () => {
-    if (!acceptedPolicy) {
-      setErrorMessage("Silakan centang persetujuan Kebijakan Privasi & Izin Perangkat terlebih dahulu.");
-      return;
-    }
     setIsLoading(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -144,7 +140,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     "w-full px-4 py-2.5 rounded-xl bg-white border border-[#DCE0D8] text-xs sm:text-[13px] text-[#1F2D22] placeholder-[#949B93] focus:outline-none focus:border-[#365338] focus:ring-2 focus:ring-[#365338]/15 transition-all";
 
   const consentBlock = (
-    <div className="rounded-xl bg-[#FAF6F0] border border-[#E6DFD1] px-3 py-2.5 flex items-center gap-2">
+    <div className="flex items-center gap-2 py-0.5">
       <button
         type="button"
         role="checkbox"
@@ -404,15 +400,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   onClick={handleDemoLogin}
                   disabled={isLoading}
-                  className={`w-full py-3 px-4 rounded-xl text-xs sm:text-[13px] font-bold transition-colors border flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 ${acceptedPolicy
-                    ? "bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] border-[#EBD89B] cursor-pointer"
-                    : "bg-[#E7E9E5] hover:bg-[#DCDFE0] text-[#666D65] border-[#D5D8D3] cursor-not-allowed"
-                    }`}
+                  className="w-full py-3 px-4 rounded-xl text-xs sm:text-[13px] font-bold transition-colors border flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99] disabled:opacity-50 bg-[#FEF7DE] hover:bg-[#FCEEBF] text-[#2F3A2E] border-[#EBD89B] cursor-pointer"
                 >
-                  <Zap
-                    className={`w-4 h-4 ${acceptedPolicy ? "text-[#D97706] fill-[#D97706]" : "text-[#8C948A] fill-[#8C948A]"
-                      }`}
-                  />
+                  <Zap className="w-4 h-4 text-[#D97706] fill-[#D97706]" />
                   <span>Masuk Cepat (Akun Demo Mahasiswa)</span>
                 </button>
 

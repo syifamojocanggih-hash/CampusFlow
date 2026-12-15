@@ -85,6 +85,7 @@ describe("AuthModal — Split Redesign & Aktivasi Akun Demo", () => {
       "tiara@mahasiswa.kampus.ac.id"
     );
     await user.type(screen.getByPlaceholderText("Minimal 6 karakter"), "rahasia123");
+    await user.click(screen.getByRole("checkbox", { name: /Setujui Kebijakan Privasi CampusFlow/i }));
 
     await user.click(screen.getByRole("button", { name: /Daftar Akun Baru/i }));
 
