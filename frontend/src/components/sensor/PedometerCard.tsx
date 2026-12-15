@@ -118,6 +118,10 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   afterMainCard,
 }) => {
   const engineRef = useRef<PedometerEngine | null>(null);
+  const dbBaseStepsRef = useRef<number>(0);
+  const engineStepsRef = useRef<number>(0);
+  const autoSyncedEngineStepsRef = useRef<number>(0);
+  const isTrackingRef = useRef<boolean>(false);
 
   const [isTracking, setIsTracking] = useState(false);
   const [totalSteps, setTotalSteps] = useState(0);
@@ -128,18 +132,50 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
   const [sensorSupported, setSensorSupported] = useState(true);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
+  const syncDeltaStepsToBackend = async (force = false) => {
+    const unsynced = engineStepsRef.current - autoSyncedEngineStepsRef.current;
+    if (unsynced <= 0) return;
+    if (!force && unsynced < 10) return;
+
+    autoSyncedEngineStepsRef.current += unsynced;
+    try {
+      await api.submitPhysicalActivity({
+        activityDate: getLocalDateKey(),
+        intensityType: "WALKING",
+        durationMinutes: Math.max(1, Math.round(unsynced / 100)),
+        stepsCount: unsynced,
+        avgCadenceSpm: cadenceSpm || 95,
+        source: "WEB_SENSOR_API",
+        notes: `Sensor HP real-time (+${unsynced} langkah)`,
+      });
+      window.dispatchEvent(new CustomEvent("campusflow:activity-logged"));
+    } catch {
+      autoSyncedEngineStepsRef.current -= unsynced;
+    }
+  };
+
   useEffect(() => {
     const engine = new PedometerEngine();
     engineRef.current = engine;
 
     engine.setStepCallback((detail: StepEventDetail) => {
-      setTotalSteps(detail.totalSteps);
+      engineStepsRef.current = detail.totalSteps;
+      const combinedSteps = dbBaseStepsRef.current + detail.totalSteps;
+      setTotalSteps(combinedSteps);
       setCadenceSpm(detail.cadenceSpm);
       setIntensityType(detail.intensityType);
       setMetMinutes(detail.metMinutes);
       if (onStepsChange) {
-        onStepsChange(detail.totalSteps, detail.metMinutes);
+        onStepsChange(combinedSteps, detail.metMinutes);
       }
+      try {
+        window.dispatchEvent(
+          new CustomEvent("campusflow:pedometer-step", {
+            detail: { totalSteps: combinedSteps, isTracking: isTrackingRef.current },
+          })
+        );
+      } catch {}
+      void syncDeltaStepsToBackend(false);
     });
 
     if (typeof window !== "undefined" && !window.DeviceMotionEvent) {
@@ -170,8 +206,9 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
             (acc, it) => acc + (Number(it.calculatedMets) || 0),
             0
           );
+          dbBaseStepsRef.current = sumSteps;
           if (sumSteps > 0 || sumMets > 0) {
-            setTotalSteps(sumSteps);
+            setTotalSteps(sumSteps + engineStepsRef.current);
             setMetMinutes(sumMets);
           }
         }
@@ -179,6 +216,7 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
       .catch(() => {});
 
     return () => {
+      void syncDeltaStepsToBackend(true);
       engine.stop();
     };
   }, [onStepsChange]);
@@ -189,7 +227,9 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
 
     if (isTracking) {
       engine.stop();
+      isTrackingRef.current = false;
       setIsTracking(false);
+      await syncDeltaStepsToBackend(true);
     } else {
       const res = await engine.start();
       if (!res.supported) {
@@ -201,7 +241,18 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
         return;
       }
       setPermissionState("granted");
+      isTrackingRef.current = true;
       setIsTracking(true);
+      try {
+        window.dispatchEvent(
+          new CustomEvent("campusflow:pedometer-step", {
+            detail: {
+              totalSteps: dbBaseStepsRef.current + engineStepsRef.current,
+              isTracking: true,
+            },
+          })
+        );
+      } catch {}
     }
   };
 
@@ -209,28 +260,38 @@ export const PedometerCard: React.FC<PedometerCardProps> = ({
     const engine = engineRef.current;
     if (engine) {
       engine.reset();
-      setTotalSteps(0);
+      engineStepsRef.current = 0;
+      autoSyncedEngineStepsRef.current = 0;
+      setTotalSteps(dbBaseStepsRef.current);
       setCadenceSpm(0);
       setIntensityType("IDLE");
       setMetMinutes(0);
       if (onStepsChange) {
-        onStepsChange(0, 0);
+        onStepsChange(dbBaseStepsRef.current, 0);
       }
     }
   };
 
   const handleSaveToActivity = async () => {
-    if (totalSteps === 0) return;
+    const unsynced = engineStepsRef.current - autoSyncedEngineStepsRef.current;
+    if (unsynced <= 0 && totalSteps === 0) return;
+    const stepsToSave = unsynced > 0 ? unsynced : totalSteps;
+    if (unsynced <= 0) {
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+      return;
+    }
     try {
       await api.submitPhysicalActivity({
         activityDate: getLocalDateKey(),
         intensityType: intensityType === "VIGOROUS" ? "VIGOROUS" : intensityType === "WALKING" ? "WALKING" : "MODERATE",
-        durationMinutes: Math.max(1, Math.round(totalSteps / 100)),
-        stepsCount: totalSteps,
+        durationMinutes: Math.max(1, Math.round(stepsToSave / 100)),
+        stepsCount: stepsToSave,
         avgCadenceSpm: cadenceSpm,
         source: "WEB_SENSOR_API",
         notes: `Pedometer: ${metMinutes.toFixed(1)} MET-menit`,
       });
+      autoSyncedEngineStepsRef.current += stepsToSave;
       try {
         window.dispatchEvent(new CustomEvent("campusflow:activity-logged"));
       } catch {}

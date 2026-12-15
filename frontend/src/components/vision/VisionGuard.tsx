@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   FilesetResolver,
   PoseLandmarker,
@@ -256,6 +257,14 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
 
   useEffect(() => {
     isBreakLockedRef.current = isBreakLocked;
+    if (typeof document !== "undefined") {
+      document.body.style.overflow = isBreakLocked ? "hidden" : "";
+    }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = "";
+      }
+    };
   }, [isBreakLocked]);
 
   // Synchronize with external forceBreakLock or global OS Screen Time Lock
@@ -1051,11 +1060,11 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
   const holdProgressRatio = Math.min(1, currentRepHoldSeconds / Math.max(0.1, targetHoldSeconds));
   const holdDashOffset = holdCircumference * (1 - holdProgressRatio);
 
-  return (
+  const lockOverlayContent = (
     <div
       className={
         isBreakLocked
-          ? "fixed inset-0 z-[9999] bg-gradient-to-br from-[#F3F5EE] via-[#ECF1E6] to-[#E2EBDC] overflow-y-auto lg:overflow-hidden h-dvh px-4 py-3 sm:px-6 sm:py-4 flex flex-col justify-center gap-3.5"
+          ? "fixed inset-0 w-screen h-dvh z-[99999] bg-gradient-to-br from-[#F3F5EE] via-[#ECF1E6] to-[#E2EBDC] overflow-y-auto lg:overflow-hidden px-4 py-3 sm:px-6 sm:py-4 flex flex-col justify-center gap-3.5"
           : `space-y-4 ${className}`
       }
     >
@@ -1874,4 +1883,10 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
       </div>
     </div>
   );
+
+  if (isBreakLocked && typeof document !== "undefined") {
+    return createPortal(lockOverlayContent, document.body);
+  }
+
+  return lockOverlayContent;
 };

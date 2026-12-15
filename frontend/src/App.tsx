@@ -20,6 +20,7 @@ import { VisionLabView } from "@/components/pages/VisionLabView";
 import { ProfileView } from "@/components/pages/ProfileView";
 import { LandingPage } from "@/components/pages/LandingPage";
 import { MimiPetWidget } from "@/components/pet/MimiPetWidget";
+import { CoachGuidancePopup } from "@/components/coach/CoachGuidancePopup";
 import { VisionGuard } from "@/components/vision/VisionGuard";
 import { screenTimeTracker } from "@/utils/screenTimeTracker";
 import { autoSleepTracker } from "@/utils/autoSleepTracker";
@@ -41,7 +42,13 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
   const [activitySubTab, setActivitySubTab] = useState<"pedometer" | "checkin">("pedometer");
   const [coachActivityGuidance, setCoachActivityGuidance] = useState<CoachGuidancePayload | null>(
-    null
+    () => {
+      try {
+        const raw = localStorage.getItem("campusflow_active_coach_guidance_v1");
+        if (raw) return JSON.parse(raw) as CoachGuidancePayload;
+      } catch {}
+      return null;
+    }
   );
   const [visionPresetStretch, setVisionPresetStretch] = useState<ActiveBreakStretchType | undefined>(
     undefined
@@ -92,6 +99,19 @@ export function App() {
   useEffect(() => {
     autoSleepTracker.setActiveUser(isLandingPage ? null : (user?.id ?? null));
   }, [isLandingPage, user?.id]);
+
+  useEffect(() => {
+    try {
+      if (coachActivityGuidance) {
+        localStorage.setItem(
+          "campusflow_active_coach_guidance_v1",
+          JSON.stringify(coachActivityGuidance)
+        );
+      } else {
+        localStorage.removeItem("campusflow_active_coach_guidance_v1");
+      }
+    } catch {}
+  }, [coachActivityGuidance]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -302,13 +322,7 @@ export function App() {
                   }}
                 />
               )}
-              {activeTab === "activity" && (
-                <ActivityView
-                  defaultSubTab={activitySubTab}
-                  activeGuidance={coachActivityGuidance}
-                  onDismissGuidance={() => setCoachActivityGuidance(null)}
-                />
-              )}
+              {activeTab === "activity" && <ActivityView defaultSubTab={activitySubTab} />}
               {activeTab === "checkin" && <ActivityView defaultSubTab="checkin" />}
               {activeTab === "coach" && (
                 <CoachView
@@ -322,6 +336,13 @@ export function App() {
                     setVisionLockToPreset(false);
                     setActivitySubTab(subTab ?? "pedometer");
                     setCoachActivityGuidance(guidance ?? null);
+                    if (
+                      guidance &&
+                      typeof Notification !== "undefined" &&
+                      Notification.permission === "default"
+                    ) {
+                      void Notification.requestPermission().catch(() => {});
+                    }
                     setActiveTab("activity");
                   }}
                   onNavigateToVision={(presetStretch) => {
@@ -360,7 +381,13 @@ export function App() {
         userName={userName}
       />
 
-      {/* 4. Draggable Floating Streak Pet (Mimi) */}
+      {/* 4. Global Persistent AI Coach Step-by-Step Reminder Pop-up */}
+      <CoachGuidancePopup
+        guidance={coachActivityGuidance}
+        onDismiss={() => setCoachActivityGuidance(null)}
+      />
+
+      {/* 5. Draggable Floating Streak Pet (Mimi) */}
       <MimiPetWidget userId={user?.id} />
     </div>
   );

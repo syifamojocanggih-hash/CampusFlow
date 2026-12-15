@@ -639,11 +639,18 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
       window.removeEventListener("pointerup", onPointerUp);
       setIsDragging(false);
 
-      // If user did not drag, treat as click to open modal
+      // If user did not drag:
+      // - 1st click while Arahan Mimi pop-up is visible -> close the pop-up bubble only
+      // - Subsequent click (or when no Arahan pop-up is shown) -> open Mimi Hub modal
       if (!dragStartRef.current.moved) {
-        setIsOpen(true);
-        setShowTooltip(false);
-        setGuidanceBubbleText(null);
+        if (showTooltip && guidanceBubbleText) {
+          setShowTooltip(false);
+          setGuidanceBubbleText(null);
+        } else {
+          setIsOpen(true);
+          setShowTooltip(false);
+          setGuidanceBubbleText(null);
+        }
       }
     };
 
@@ -716,11 +723,24 @@ export const MimiPetWidget: React.FC<MimiPetWidgetProps> = ({ userId }) => {
           {/* Floating Speech Bubble Tooltip */}
           {showTooltip && (
             <div
-              className={`absolute left-1/2 -translate-x-1/2 bg-white border border-[#E8DDCF] text-[#2F3A2E] text-[11px] px-3.5 py-2 rounded-2xl shadow-md pointer-events-none animate-in fade-in zoom-in-95 duration-200 ${
+              onPointerDown={(ev) => {
+                if (guidanceBubbleText) {
+                  ev.stopPropagation();
+                }
+              }}
+              onClick={(ev) => {
+                if (guidanceBubbleText) {
+                  ev.stopPropagation();
+                  setShowTooltip(false);
+                  setGuidanceBubbleText(null);
+                }
+              }}
+              className={`absolute left-1/2 -translate-x-1/2 bg-white border border-[#E8DDCF] text-[#2F3A2E] text-[11px] px-3.5 py-2 rounded-2xl shadow-md animate-in fade-in zoom-in-95 duration-200 ${
                 guidanceBubbleText
-                  ? "bottom-full mb-2 w-60 whitespace-normal font-semibold leading-snug text-left"
-                  : "-top-12 whitespace-nowrap font-extrabold"
+                  ? "bottom-full mb-2 w-60 whitespace-normal font-semibold leading-snug text-left cursor-pointer hover:bg-[#FAF6F0]"
+                  : "-top-12 whitespace-nowrap font-extrabold pointer-events-none"
               }`}
+              title={guidanceBubbleText ? "Klik untuk menutup arahan" : undefined}
             >
               {guidanceBubbleText ? (
                 <div className="space-y-0.5">

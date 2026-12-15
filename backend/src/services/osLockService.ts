@@ -876,6 +876,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 public class WinLockNative {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
@@ -902,6 +903,7 @@ public class WinLockNative {
 }
 '@
 
+[void][WinLockNative]::SetProcessDPIAware()
 $browserNames = @('msedge','chrome','brave','firefox','vivaldi','opera','arc')
 function Focus-CampusFlow {
   $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object {
@@ -1012,7 +1014,8 @@ $timer.Add_Tick({
     $r = New-Object WinLockNative+RECT
     if ([WinLockNative]::GetWindowRect($fg, [ref]$r)) {
       $scr = [System.Windows.Forms.Screen]::FromHandle($fg).Bounds
-      if ((($r.Right - $r.Left) -lt $scr.Width -or ($r.Bottom - $r.Top) -lt $scr.Height) -and ([DateTime]::UtcNow - $script:lastF11At).TotalSeconds -ge 3) {
+      $notFullscreen = ($r.Bottom -lt ($scr.Bottom - 10)) -or (($r.Right - $r.Left) -lt $scr.Width)
+      if ($notFullscreen -and ([DateTime]::UtcNow - $script:lastF11At).TotalSeconds -ge 3) {
         $script:lastF11At = [DateTime]::UtcNow
         [System.Windows.Forms.SendKeys]::SendWait('{F11}')
       }
