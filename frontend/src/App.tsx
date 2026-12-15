@@ -128,7 +128,17 @@ export function App() {
           localStorage.setItem("cf_user_profile", JSON.stringify(res.data));
         }
       })
-      .catch((err) => console.error("Gagal memuat profil:", err));
+      .catch((err) => {
+        console.error("Gagal memuat profil:", err);
+        const msg = err instanceof Error ? err.message : String(err ?? "");
+        if (/401|UNAUTHORIZED|tidak ditemukan|kedaluwarsa|Token tidak valid/i.test(msg)) {
+          api.setToken(null);
+          localStorage.removeItem("cf_user_profile");
+          osScreenLock.resetOnAuthChange();
+          setUser(null);
+          setIsLandingPage(true);
+        }
+      });
   }, [isLandingPage]);
 
   useEffect(() => {

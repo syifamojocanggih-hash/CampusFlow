@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.ts";
+import { prisma } from "../lib/prisma.ts";
 import { AppError } from "../lib/response.ts";
 
 export interface AuthJwtPayload {
@@ -18,7 +19,11 @@ export function signAuthToken(payload: AuthJwtPayload): string {
   return jwt.sign(payload, env.JWT_SECRET, { expiresIn: "7d" });
 }
 
-export function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) {
     throw new AppError(401, "UNAUTHORIZED", "Token autentikasi Bearer diperlukan.");
@@ -29,6 +34,19 @@ export function requireAuth(req: AuthenticatedRequest, _res: Response, next: Nex
     const decoded = jwt.verify(token, env.JWT_SECRET) as AuthJwtPayload;
     if (!decoded?.sub) {
       throw new AppError(401, "UNAUTHORIZED", "Payload token tidak valid.");
+    }
+    if (typeof prisma.user?.findUnique === "function") {
+      const existingUser = await prisma.user.findUnique({
+        where: { id: decoded.sub },
+        select: { id: true },
+      });
+      if (!existingUser) {
+        throw new AppError(
+          401,
+          "UNAUTHORIZED",
+          "Sesi akun tidak ditemukan atau sudah kedaluwarsa. Silakan login ulang."
+        );
+      }
     }
     req.user = decoded;
     next();
@@ -42,14 +60,28 @@ export function requireAuth(req: AuthenticatedRequest, _res: Response, next: Nex
  * Middleware opsional: mengisi req.user jika header Bearer JWT valid,
  * namun tetap melanjutkan request jika tidak ada token.
  */
-export function optionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
+export async function optionalAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) {
     const token = header.slice(7).trim();
     try {
       const decoded = jwt.verify(token, env.JWT_SECRET) as AuthJwtPayload;
       if (decoded?.sub) {
-        req.user = decoded;
+        if (typeof prisma.user?.findUnique === "function") {
+          const existingUser = await prisma.user.findUnique({
+            where: { id: decoded.sub },
+            select: { id: true },
+          });
+          if (existingUser) {
+            req.user = decoded;
+          }
+        } else {
+          req.user = decoded;
+        }
       }
     } catch {
       // Abaikan token tidak valid untuk rute opsional

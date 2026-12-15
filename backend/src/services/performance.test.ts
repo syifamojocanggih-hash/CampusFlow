@@ -382,13 +382,13 @@ describe("Performa, Caching, AI Queue, & Rate Limit Per-Akun", () => {
 
     try {
       const demoTokenA = signAuthToken({
-        sub: "demo-user-id",
+        sub: U1,
         email: "demo@campusflow.id",
         isDemo: true,
         demoSessionId: "session-juri-A",
       });
       const demoTokenB = signAuthToken({
-        sub: "demo-user-id",
+        sub: U1,
         email: "demo@campusflow.id",
         isDemo: true,
         demoSessionId: "session-juri-B",
