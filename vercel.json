@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm --prefix backend ci --include=dev && npm --prefix frontend ci --include=dev",
-  "buildCommand": "npx --prefix backend prisma generate && npm --prefix backend run build && npm --prefix frontend run build",
+  "buildCommand": "npm --prefix backend run prisma:generate && npm --prefix backend run build && npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.mjs": {
