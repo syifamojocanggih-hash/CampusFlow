@@ -9,6 +9,7 @@ export interface AuthJwtPayload {
   email: string;
   isDemo?: boolean;
   demoSessionId?: string;
+  purpose?: "auth" | "password_reset";
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -32,7 +33,7 @@ export async function requireAuth(
   const token = header.slice(7).trim();
   try {
     const decoded = jwt.verify(token, env.JWT_SECRET) as AuthJwtPayload;
-    if (!decoded?.sub) {
+    if (!decoded?.sub || decoded.purpose === "password_reset") {
       throw new AppError(401, "UNAUTHORIZED", "Payload token tidak valid.");
     }
     if (typeof prisma.user?.findUnique === "function") {
@@ -70,7 +71,7 @@ export async function optionalAuth(
     const token = header.slice(7).trim();
     try {
       const decoded = jwt.verify(token, env.JWT_SECRET) as AuthJwtPayload;
-      if (decoded?.sub) {
+      if (decoded?.sub && decoded.purpose !== "password_reset") {
         if (typeof prisma.user?.findUnique === "function") {
           const existingUser = await prisma.user.findUnique({
             where: { id: decoded.sub },

@@ -9,6 +9,8 @@ vi.mock("@/lib/api", () => ({
     login: vi.fn(),
     register: vi.fn(),
     loginDemo: vi.fn(),
+    verifyForgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
   },
 }));
 
@@ -98,6 +100,36 @@ describe("AuthModal — Split Redesign & Aktivasi Akun Demo", () => {
         password: "rahasia123",
       });
       expect(onSuccess).toHaveBeenCalled();
+    });
+  });
+
+  it("menjalankan alur Lupa password (verifikasi Email + NIM lalu simpan password baru)", async () => {
+    mockedApi.verifyForgotPassword.mockResolvedValueOnce({
+      data: { verified: true, resetToken: "reset-tok-123", email: "tiara@mahasiswa.kampus.ac.id" },
+    });
+    mockedApi.resetPassword.mockResolvedValueOnce({
+      data: { reset: true, message: "Password berhasil diperbarui. Silakan masuk dengan password baru." },
+    });
+
+    const user = userEvent.setup();
+    render(<AuthModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} defaultTab="login" />);
+
+    await user.click(screen.getByRole("button", { name: /Lupa password\?/i }));
+    expect(screen.getByText("Reset Password Akun")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("nama@mahasiswa.kampus.ac.id"), "tiara@mahasiswa.kampus.ac.id");
+    await user.type(screen.getByPlaceholderText("Masukkan NIM saat mendaftar"), "3125521032");
+    await user.click(screen.getByRole("button", { name: /Verifikasi Identitas/i }));
+
+    expect(await screen.findByPlaceholderText("Ulangi password baru")).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText("Minimal 6 karakter"), "baru1234");
+    await user.type(screen.getByPlaceholderText("Ulangi password baru"), "baru1234");
+    await user.click(screen.getByRole("button", { name: /Simpan Password Baru/i }));
+
+    await waitFor(() => {
+      expect(mockedApi.verifyForgotPassword).toHaveBeenCalledWith("tiara@mahasiswa.kampus.ac.id", "3125521032");
+      expect(mockedApi.resetPassword).toHaveBeenCalledWith("reset-tok-123", "baru1234");
+      expect(screen.getByText("Selamat datang kembali")).toBeInTheDocument();
     });
   });
 });

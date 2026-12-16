@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { Router } from "express";
+import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { env } from "../config/env.ts";
 import { prisma } from "../lib/prisma.ts";
@@ -40,6 +41,29 @@ export const authRegisterLimiter = createRateLimiter({
   maxRequests: 10,
   keyPrefix: "auth-register",
   message: "Terlalu banyak percobaan registrasi. Coba lagi dalam 15 menit.",
+});
+
+export const authResetLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  maxRequests: 10,
+  keyPrefix: "auth-reset",
+  keyGenerator: (req) => {
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const email =
+      typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    return `${ip}:${email}`;
+  },
+  message: "Terlalu banyak percobaan reset password. Coba lagi dalam 15 menit.",
+});
+
+const forgotVerifySchema = z.object({
+  email: z.string().email("Format email tidak valid."),
+  nim: z.string().min(4, "NIM wajib diisi.").max(40),
+});
+
+const resetPasswordSchema = z.object({
+  resetToken: z.string().min(10, "Token reset tidak valid."),
+  newPassword: z.string().min(6, "Password baru minimal 6 karakter.").max(100),
 });
 
 const registerSchema = z.object({
@@ -168,5 +192,84 @@ authRouter.post("/demo", demoAuthLimiter, async (_req, res) => {
     demoSessionId,
   });
   sendSuccess(res, { token, user: sanitizeUser(user) });
+});
+
+authRouter.post("/forgot-password/verify", authResetLimiter, async (req, res) => {
+  const body = forgotVerifySchema.parse(req.body);
+  const normalizedEmail = body.email.trim().toLowerCase();
+  const normalizedNim = body.nim.trim().toLowerCase();
+
+  const user = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+  });
+
+  if (user && (user.isDemo || normalizedEmail === "demo@campusflow.id")) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "Akun demo tidak dapat direset password-nya. Gunakan tombol Masuk Cepat."
+    );
+  }
+
+  if (!user || user.nim.trim().toLowerCase() !== normalizedNim) {
+    throw new AppError(
+      401,
+      "UNAUTHORIZED",
+      "Email dan NIM tidak cocok atau akun tidak ditemukan."
+    );
+  }
+
+  const resetToken = jwt.sign(
+    { sub: user.id, email: user.email, purpose: "password_reset" },
+    env.JWT_SECRET,
+    { expiresIn: "10m" }
+  );
+
+  sendSuccess(res, {
+    verified: true,
+    resetToken,
+    email: user.email,
+  });
+});
+
+authRouter.post("/reset-password", authResetLimiter, async (req, res) => {
+  const body = resetPasswordSchema.parse(req.body);
+  let decoded: { sub?: string; email?: string; purpose?: string };
+  try {
+    decoded = jwt.verify(body.resetToken, env.JWT_SECRET) as {
+      sub?: string;
+      email?: string;
+      purpose?: string;
+    };
+  } catch {
+    throw new AppError(
+      401,
+      "UNAUTHORIZED",
+      "Sesi reset password tidak valid atau sudah kedaluwarsa. Ulangi verifikasi."
+    );
+  }
+
+  if (!decoded?.sub || decoded.purpose !== "password_reset") {
+    throw new AppError(401, "UNAUTHORIZED", "Token reset password tidak valid.");
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: decoded.sub },
+    select: { id: true, isDemo: true, email: true },
+  });
+  if (!user || user.isDemo || user.email === "demo@campusflow.id") {
+    throw new AppError(404, "NOT_FOUND", "Akun tidak ditemukan.");
+  }
+
+  const passwordHash = await bcrypt.hash(body.newPassword, 10);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passwordHash },
+  });
+
+  sendSuccess(res, {
+    reset: true,
+    message: "Password berhasil diperbarui. Silakan masuk dengan password baru.",
+  });
 });
 

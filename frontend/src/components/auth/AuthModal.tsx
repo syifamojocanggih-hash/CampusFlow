@@ -26,7 +26,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onSuccess,
   defaultTab = "login",
 }) => {
-  const [tab, setTab] = useState<"login" | "register">(defaultTab);
+  const [tab, setTab] = useState<"login" | "register" | "forgot">(defaultTab);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
@@ -42,12 +42,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setInfoMessage(null);
       setShowPassword(false);
       setShowPrivacyModal(false);
+      setForgotStep("verify");
+      setResetToken(null);
+      setForgotNim("");
+      setNewPassword("");
+      setConfirmNewPassword("");
     }
   }, [isOpen, defaultTab]);
 
   // Form states
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+
+  const [forgotStep, setForgotStep] = useState<"verify" | "reset">("verify");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotNim, setForgotNim] = useState("");
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   const [regName, setRegName] = useState("");
   const [regNim, setRegNim] = useState("");
@@ -130,6 +142,67 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onSuccess(res.data);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gagal masuk mode demo.";
+      setErrorMessage(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setInfoMessage(null);
+    if (!forgotEmail.trim() || !forgotNim.trim()) {
+      setErrorMessage("Masukkan email mahasiswa dan NIM yang terdaftar.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await api.verifyForgotPassword(forgotEmail.trim(), forgotNim.trim());
+      setResetToken(res.data.resetToken);
+      setForgotStep("reset");
+      setInfoMessage("Identitas terverifikasi. Silakan buat password baru Anda.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memverifikasi akun.";
+      setErrorMessage(msg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setInfoMessage(null);
+    if (!resetToken) {
+      setForgotStep("verify");
+      setErrorMessage("Sesi verifikasi habis. Silakan verifikasi email dan NIM kembali.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setErrorMessage("Password baru minimal terdiri dari 6 karakter.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMessage("Konfirmasi password baru tidak sama.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await api.resetPassword(resetToken, newPassword);
+      setTab("login");
+      setLoginEmail(forgotEmail.trim());
+      setLoginPassword("");
+      setForgotStep("verify");
+      setResetToken(null);
+      setForgotNim("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setInfoMessage(
+        res.data?.message || "Password berhasil diperbarui. Silakan masuk dengan password baru."
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memperbarui password.";
       setErrorMessage(msg);
     } finally {
       setIsLoading(false);
@@ -299,12 +372,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {/* Heading */}
             <div>
               <h3 className="font-heading font-extrabold text-xl sm:text-[1.5rem] text-[#1D2B20] leading-tight">
-                {tab === "login" ? "Selamat datang kembali" : "Daftar Akun Mahasiswa"}
+                {tab === "login"
+                  ? "Selamat datang kembali"
+                  : tab === "register"
+                    ? "Daftar Akun Mahasiswa"
+                    : "Reset Password Akun"}
               </h3>
               <p className="text-xs text-[#636B60] mt-1.5">
                 {tab === "login"
                   ? "Masuk ke CampusFlow untuk lanjut ke dashboard."
-                  : "Mulai perjalanan semestermu di CampusFlow."}
+                  : tab === "register"
+                    ? "Mulai perjalanan semestermu di CampusFlow."
+                    : forgotStep === "verify"
+                      ? "Verifikasi email dan NIM terdaftar untuk membuat password baru."
+                      : "Buat password baru minimal 6 karakter untuk akun Anda."}
               </p>
             </div>
 
@@ -343,11 +424,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setInfoMessage(
-                          "Gunakan tombol 'Masuk Cepat (Akun Demo Mahasiswa)' di bawah untuk langsung mencoba dashboard, atau daftar akun baru."
-                        )
-                      }
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setInfoMessage(null);
+                        setForgotEmail(loginEmail);
+                        setForgotStep("verify");
+                        setResetToken(null);
+                        setTab("forgot");
+                      }}
                       className="text-[11px] font-semibold text-[#5E6D5F] hover:text-[#2F3A2E] underline cursor-pointer"
                     >
                       Lupa password?
@@ -421,6 +505,120 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </button>
                 </p>
               </form>
+            )}
+
+            {/* 3. TAB FORGOT PASSWORD */}
+            {tab === "forgot" && (
+              forgotStep === "verify" ? (
+                <form onSubmit={handleVerifyForgot} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      Email Mahasiswa Terdaftar
+                    </label>
+                    <input
+                      type="email"
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="nama@mahasiswa.kampus.ac.id"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      NIM Mahasiswa
+                    </label>
+                    <input
+                      type="text"
+                      value={forgotNim}
+                      onChange={(e) => setForgotNim(e.target.value)}
+                      placeholder="Masukkan NIM saat mendaftar"
+                      className={inputClass}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                  >
+                    <span>{isLoading ? "Memverifikasi..." : "Verifikasi Identitas"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <p className="text-xs text-center text-[#636B60] pt-1">
+                    Ingat password Anda?{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("login");
+                        setErrorMessage(null);
+                        setInfoMessage(null);
+                      }}
+                      className="font-bold text-[#1D2B20] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                    >
+                      Kembali ke halaman Masuk
+                    </button>
+                  </p>
+                </form>
+              ) : (
+                <form onSubmit={handleResetPassword} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      Password Baru
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Minimal 6 karakter"
+                        className={`${inputClass} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-[#636B60] hover:text-[#2F3A2E] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
+                        title={showPassword ? "Sembunyikan password" : "Lihat password"}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#2F3A2E] block">
+                      Konfirmasi Password Baru
+                    </label>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="Ulangi password baru"
+                      className={inputClass}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full py-3 rounded-xl font-bold text-xs sm:text-[13px] transition-colors shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50 bg-[#365338] hover:bg-[#2B432D] text-white cursor-pointer"
+                  >
+                    <span>{isLoading ? "Menyimpan..." : "Simpan Password Baru"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <p className="text-xs text-center text-[#636B60] pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("login");
+                        setForgotStep("verify");
+                        setResetToken(null);
+                        setErrorMessage(null);
+                        setInfoMessage(null);
+                      }}
+                      className="font-bold text-[#1D2B20] underline underline-offset-2 hover:text-[#365338] cursor-pointer"
+                    >
+                      Batal &amp; kembali ke Masuk
+                    </button>
+                  </p>
+                </form>
+              )
             )}
 
             {/* 2. TAB REGISTER */}

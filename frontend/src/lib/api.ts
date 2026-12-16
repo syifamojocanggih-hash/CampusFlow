@@ -213,6 +213,42 @@ class ApiClient {
     return res;
   }
 
+  async verifyForgotPassword(
+    email: string,
+    nim: string
+  ): Promise<{ data: { verified: boolean; resetToken: string; email: string } }> {
+    if (USE_MOCK) {
+      return {
+        data: { verified: true, resetToken: "mock-reset-token", email },
+      };
+    }
+    return this.request<{ data: { verified: boolean; resetToken: string; email: string } }>(
+      "/auth/forgot-password/verify",
+      {
+        method: "POST",
+        body: JSON.stringify({ email, nim }),
+      }
+    );
+  }
+
+  async resetPassword(
+    resetToken: string,
+    newPassword: string
+  ): Promise<{ data: { reset: boolean; message: string } }> {
+    if (USE_MOCK) {
+      return {
+        data: {
+          reset: true,
+          message: "Password berhasil diperbarui. Silakan masuk dengan password baru.",
+        },
+      };
+    }
+    return this.request<{ data: { reset: boolean; message: string } }>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ resetToken, newPassword }),
+    });
+  }
+
   async login(email: string, password: string): Promise<UserResponse> {
     const savedProfile = localStorage.getItem("cf_user_profile");
     let customData: Partial<UserProfileDTO> = {};
