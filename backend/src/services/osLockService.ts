@@ -676,10 +676,16 @@ public class IdleTime {
       this.enforcerTickCount = 0;
     }
 
-    // Jika request berasal dari browser HP (Android/iOS), jangan bajak fokus layar laptop host
-    if (!this.skipHostEnforcer) {
+    // Enforcer host (AppleScript/PowerShell/wmctrl) hanya valid saat backend berjalan
+    // di perangkat yang sama dengan target (localhost/Electron). Di production/serverless
+    // target-nya bukan mesin user, jadi loop enforcer tidak boleh dijalankan.
+    const allowHostEnforcer =
+      !this.skipHostEnforcer && this.isLocalHostTarget(this.targetUrl);
+    if (allowHostEnforcer) {
       this.startEnforcerLoop();
       void this.enforceOsFocus();
+    } else {
+      this.stopEnforcerLoop();
     }
 
     return this.getStatus();
@@ -698,6 +704,15 @@ public class IdleTime {
     this.lastUnlockedAt = new Date().toISOString();
 
     return this.getStatus();
+  }
+
+  private isLocalHostTarget(rawUrl: string): boolean {
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+    } catch {
+      return false;
+    }
   }
 
   private sanitizeTargetUrl(rawUrl: string): string {
@@ -796,6 +811,7 @@ if ($sb.ToString() -like '*CampusFlow*') {
 
   private async enforceOsFocus(): Promise<void> {
     if (!this.isLocked || this.isEnforcing) return;
+    if (!this.isLocalHostTarget(this.targetUrl)) return;
     if (process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT) return;
 
     this.isEnforcing = true;

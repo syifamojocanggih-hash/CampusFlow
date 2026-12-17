@@ -197,4 +197,51 @@ describe("VisionGuard — Zero Continuous Camera Lifecycle", () => {
     expect(screen.getByText(/Prosedur: Chest Opener \(W-Stretch\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Indeks Pemulihan: \+12 Poin/i)).toBeInTheDocument();
   });
+
+  it("menyalakan kembali kamera saat tab kembali terlihat selama lock aktif", async () => {
+    vi.useRealTimers();
+
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, "hidden");
+    let isHidden = false;
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => isHidden,
+    });
+
+    try {
+      const { unmount } = render(
+        <VisionGuard autoStartCamera={true} forceBreakLock={true} />
+      );
+
+      await waitFor(() => {
+        expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
+      });
+
+      // Tab disembunyikan / user pindah aplikasi -> kamera dimatikan
+      isHidden = true;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => {
+        expect(trackStopSpy).toHaveBeenCalled();
+      });
+
+      // Tab kembali terlihat -> kamera MediaPipe harus menyala lagi
+      isHidden = false;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => {
+        expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+      });
+
+      unmount();
+    } finally {
+      if (hiddenDescriptor) {
+        Object.defineProperty(document, "hidden", hiddenDescriptor);
+      } else {
+        delete (document as unknown as { hidden?: boolean }).hidden;
+      }
+    }
+  });
 });

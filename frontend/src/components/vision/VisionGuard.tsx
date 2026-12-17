@@ -426,19 +426,40 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     const handlePageExit = () => {
       stopCamera();
     };
+    const resumeCameraIfNeeded = () => {
+      if (!isMounted || document.hidden) return;
+      if (!isBreakLockedRef.current && !autoStartCamera) return;
+      if (!landmarkerRef.current) return;
+      const hasLiveStream = Boolean(
+        streamRef.current?.getVideoTracks().some((track) => track.readyState === "live")
+      );
+      if (hasLiveStream && videoRef.current?.srcObject) {
+        setIsCameraActive(true);
+        startInferenceLoop();
+        return;
+      }
+      void startCamera();
+    };
     const handleVisibilityChange = () => {
       if (document.hidden) {
         stopCamera();
+        return;
       }
+      resumeCameraIfNeeded();
+    };
+    const handlePageShow = () => {
+      resumeCameraIfNeeded();
     };
     window.addEventListener("pagehide", handlePageExit);
     window.addEventListener("beforeunload", handlePageExit);
+    window.addEventListener("pageshow", handlePageShow);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       isMounted = false;
       window.removeEventListener("pagehide", handlePageExit);
       window.removeEventListener("beforeunload", handlePageExit);
+      window.removeEventListener("pageshow", handlePageShow);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       stopCamera();
       if (landmarkerRef.current) {
