@@ -9,6 +9,7 @@ export interface OsScreenLockState {
   remainingSeconds: number | null;
   armedDurationSeconds: number | null;
   lockedAt: string | null;
+  lockSessionId: string | null;
   enforcerTickCount: number;
   activeBrowser: string | null;
   isBackendConnected: boolean;
@@ -38,9 +39,21 @@ const LOCK_TTL_MS = 30 * 60_000;
 type Listener = (state: OsScreenLockState) => void;
 
 interface PersistedLock {
+  sessionId: string;
   reason: string;
   lockedAt: string;
   expiresAt: string;
+}
+
+function createLockSessionId(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // Fallback di bawah untuk browser lama / insecure context
+  }
+  return `lock-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 class OsScreenLockController {
@@ -51,6 +64,7 @@ class OsScreenLockController {
     remainingSeconds: null,
     armedDurationSeconds: null,
     lockedAt: null,
+    lockSessionId: null,
     enforcerTickCount: 0,
     activeBrowser: null,
     isBackendConnected: false,
@@ -63,13 +77,13 @@ class OsScreenLockController {
   private isInitialized = false;
   private stateVersion = 0;
   private lastUnlockedAt = 0;
-  private lockHistoryPushed = false;
 
   private readPersistedLock(raw: string | null): PersistedLock | null {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as {
         isLocked?: boolean;
+        sessionId?: unknown;
         reason?: unknown;
         lockedAt?: unknown;
         expiresAt?: unknown;
@@ -86,11 +100,16 @@ class OsScreenLockController {
         : lockedAtMs + LOCK_TTL_MS;
       if (expiresAtMs <= Date.now()) return null;
 
+      const sessionId =
+        typeof parsed.sessionId === "string" && parsed.sessionId.trim()
+          ? parsed.sessionId.trim()
+          : `legacy-${lockedAtMs}`;
       const reason =
         typeof parsed.reason === "string" && parsed.reason.trim()
           ? parsed.reason
           : this.state.reason;
       return {
+        sessionId,
         reason,
         lockedAt: new Date(lockedAtMs).toISOString(),
         expiresAt: new Date(expiresAtMs).toISOString(),
@@ -109,17 +128,72 @@ class OsScreenLockController {
     }
   }
 
-  private pushLockHistoryGuard() {
-    if (typeof window === "undefined" || this.lockHistoryPushed) return;
+  /**
+   * `?os_lock=1` hanyalah penanda lama dari OS enforcer. Status lock yang
+   * sebenarnya selalu berasal dari sesi lock yang tersimpan, bukan dari URL.
+   * Query dibersihkan agar membuka entri history lama tidak mengunci ulang.
+   */
+  private stripLockQueryFromUrl() {
+    if (typeof window === "undefined") return;
     try {
-      window.history.pushState(
-        { ...(window.history.state ?? {}), cfLockGuard: true },
-        "",
-        window.location.href
-      );
-      this.lockHistoryPushed = true;
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("os_lock")) return;
+      url.searchParams.delete("os_lock");
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(window.history.state ?? {}, "", nextUrl);
     } catch {
       // History API may be unavailable
+    }
+  }
+
+  private applyUnlockedState(releaseFullscreen = true) {
+    this.armedUntilTimestamp = null;
+    if (typeof document !== "undefined") {
+      document.title = "CampusFlow — Active Wellbeing PWA";
+    }
+    this.updateState({
+      isLocked: false,
+      isArmed: false,
+      remainingSeconds: null,
+      armedDurationSeconds: null,
+      lockedAt: null,
+      lockSessionId: null,
+    });
+    if (releaseFullscreen) {
+      void this.releaseFullscreenAndKeyboardLock();
+    }
+  }
+
+  /**
+   * Dipakai saat tab kembali dari bfcache / event storage. State React bisa
+   * tertinggal dari localStorage, jadi sesi lock aktif yang tersimpan menjadi
+   * sumber kebenaran. Jika sudah tidak ada lock, overlay dan kamera dimatikan.
+   */
+  private reconcileWithPersistedLock() {
+    const savedRaw = localStorage.getItem(getLockStorageKey());
+    const persisted = this.readPersistedLock(savedRaw);
+    if (!persisted) {
+      if (savedRaw) {
+        this.clearPersistedLock();
+      }
+      if (this.state.isLocked) {
+        this.stateVersion += 1;
+        this.lastUnlockedAt = Date.now();
+        this.applyUnlockedState(true);
+      }
+      return;
+    }
+
+    if (
+      !this.state.isLocked ||
+      this.state.lockSessionId !== persisted.sessionId
+    ) {
+      this.activateLocalLockState(persisted.reason, {
+        sessionId: persisted.sessionId,
+        lockedAt: persisted.lockedAt,
+        expiresAt: persisted.expiresAt,
+        persist: false,
+      });
     }
   }
 
@@ -151,20 +225,16 @@ class OsScreenLockController {
     if (this.isInitialized || typeof window === "undefined") return;
     this.isInitialized = true;
 
-    // Kunci ketat: pulihkan lock yang masih valid setelah refresh/navigasi/reopen.
-    // Lock kedaluwarsa (> TTL) dibersihkan agar tidak terjadi lock loop permanen.
-    const params = new URLSearchParams(window.location.search);
-    const hasQueryLock = params.get("os_lock") === "1";
+    // Kunci ketat: pulihkan lock aktif yang masih valid setelah refresh/reopen.
+    // URL `?os_lock=1` tidak pernah menjadi sumber lock; history lama tidak
+    // boleh memicu lock ulang setelah sesi sebelumnya selesai.
     const savedRaw = localStorage.getItem(getLockStorageKey());
     const persisted = this.readPersistedLock(savedRaw);
+    this.stripLockQueryFromUrl();
 
-    if (hasQueryLock) {
-      this.activateLocalLockState(persisted?.reason || this.state.reason, {
-        lockedAt: persisted?.lockedAt,
-        expiresAt: persisted?.expiresAt,
-      });
-    } else if (persisted) {
+    if (persisted) {
       this.activateLocalLockState(persisted.reason, {
+        sessionId: persisted.sessionId,
         lockedAt: persisted.lockedAt,
         expiresAt: persisted.expiresAt,
       });
@@ -173,7 +243,6 @@ class OsScreenLockController {
     }
 
     if (this.state.isLocked) {
-      this.pushLockHistoryGuard();
       this.reassertBackendLock();
     }
 
@@ -260,27 +329,25 @@ class OsScreenLockController {
     this.stateVersion += 1;
     this.lastUnlockedAt = Date.now();
     this.armedUntilTimestamp = null;
-    this.lockHistoryPushed = false;
     this.clearPersistedLock();
-    if (typeof document !== "undefined") {
-      document.title = "CampusFlow — Active Wellbeing PWA";
-    }
-    this.updateState({
-      isLocked: false,
-      isArmed: false,
-      remainingSeconds: null,
-      armedDurationSeconds: null,
-      lockedAt: null,
-    });
-    void this.releaseFullscreenAndKeyboardLock();
+    this.stripLockQueryFromUrl();
+    this.applyUnlockedState(true);
   }
 
   async triggerLock(reason?: string): Promise<void> {
     this.init();
+    this.reconcileWithPersistedLock();
+    if (this.state.isLocked) {
+      // Jangan membuat sesi lock baru saat lock yang sama masih aktif.
+      sound.playSlouchWarning();
+      void this.requestFullscreenAndKeyboardLock();
+      return;
+    }
     this.stateVersion += 1;
     const lockReason = reason || this.state.reason;
-    this.activateLocalLockState(lockReason);
-    this.pushLockHistoryGuard();
+    this.activateLocalLockState(lockReason, {
+      sessionId: createLockSessionId(),
+    });
 
     sound.playSlouchWarning();
     void this.requestFullscreenAndKeyboardLock();
@@ -313,29 +380,29 @@ class OsScreenLockController {
     }
   }
 
-  async unlock(verificationSource = "POSE_CAMERA_AI"): Promise<void> {
+  async unlock(
+    verificationSource = "POSE_CAMERA_AI",
+    expectedSessionId?: string
+  ): Promise<void> {
+    const persisted =
+      typeof localStorage !== "undefined"
+        ? this.readPersistedLock(localStorage.getItem(getLockStorageKey()))
+        : null;
+
+    if (expectedSessionId) {
+      const activeSessionId = persisted?.sessionId ?? this.state.lockSessionId;
+      if (activeSessionId && activeSessionId !== expectedSessionId) {
+        // Tab lama tidak boleh membuka lock baru yang dibuat tab lain.
+        return;
+      }
+    }
+
     this.stateVersion += 1;
     this.lastUnlockedAt = Date.now();
     this.armedUntilTimestamp = null;
-    this.lockHistoryPushed = false;
     this.clearPersistedLock();
-
-    if (typeof window !== "undefined" && window.location.search.includes("os_lock=1")) {
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-    if (typeof document !== "undefined") {
-      document.title = "CampusFlow — Active Wellbeing PWA";
-    }
-
-    this.updateState({
-      isLocked: false,
-      isArmed: false,
-      remainingSeconds: null,
-      armedDurationSeconds: null,
-      lockedAt: null,
-    });
-
-    void this.releaseFullscreenAndKeyboardLock();
+    this.stripLockQueryFromUrl();
+    this.applyUnlockedState(true);
 
     if (window.campusFlowOS?.unlockScreen) {
       void window.campusFlowOS.unlockScreen();
@@ -354,17 +421,24 @@ class OsScreenLockController {
 
   private activateLocalLockState(
     reason: string,
-    options?: { lockedAt?: string; expiresAt?: string; persist?: boolean }
+    options?: {
+      sessionId?: string;
+      lockedAt?: string;
+      expiresAt?: string;
+      persist?: boolean;
+    }
   ) {
     this.armedUntilTimestamp = null;
     const lockedAt = options?.lockedAt || this.state.lockedAt || new Date().toISOString();
     const expiresAt =
       options?.expiresAt || new Date(Date.parse(lockedAt) + LOCK_TTL_MS).toISOString();
+    const sessionId =
+      options?.sessionId || this.state.lockSessionId || createLockSessionId();
     if (options?.persist !== false) {
       try {
         localStorage.setItem(
           getLockStorageKey(),
-          JSON.stringify({ isLocked: true, reason, lockedAt, expiresAt })
+          JSON.stringify({ isLocked: true, sessionId, reason, lockedAt, expiresAt })
         );
       } catch {
         // Ignore storage errors (mode privat / kuota penuh)
@@ -380,6 +454,7 @@ class OsScreenLockController {
       reason,
       remainingSeconds: 0,
       lockedAt,
+      lockSessionId: sessionId,
     });
   }
 
@@ -439,7 +514,13 @@ class OsScreenLockController {
 
       const recentlyUnlocked = Date.now() - this.lastUnlockedAt < 2500;
       if (isLocalEnforcer && data.isLocked && !this.state.isLocked && !recentlyUnlocked) {
-        this.activateLocalLockState(data.reason || this.state.reason);
+        const serverSessionId =
+          typeof data.lockedAt === "string" && data.lockedAt.trim()
+            ? `server-${data.lockedAt}`
+            : undefined;
+        this.activateLocalLockState(data.reason || this.state.reason, {
+          sessionId: serverSessionId,
+        });
         sound.playSlouchWarning();
         void this.requestFullscreenAndKeyboardLock();
       } else if (isLocalEnforcer && !data.isLocked && this.state.isLocked && localStorage.getItem(getLockStorageKey())) {
@@ -560,39 +641,41 @@ class OsScreenLockController {
       }
     });
 
+    // Navigasi history (back/forward) tidak boleh membuat lock baru.
+    // Cukup rekonsiliasi dengan sesi lock yang benar-benar masih tersimpan.
     window.addEventListener("popstate", () => {
-      if (!this.state.isLocked) return;
-      this.lockHistoryPushed = false;
-      this.pushLockHistoryGuard();
-      sound.playSlouchWarning();
+      this.stripLockQueryFromUrl();
+      this.reconcileWithPersistedLock();
+    });
+
+    // Tab yang kembali dari bfcache bisa membawa state React lama (masih lock).
+    window.addEventListener("pageshow", () => {
+      this.reconcileWithPersistedLock();
     });
 
     window.addEventListener("storage", (event) => {
-      if (event.key !== getLockStorageKey()) return;
+      if (event.key !== null && event.key !== getLockStorageKey()) return;
       if (!event.newValue) {
         if (this.state.isLocked) {
           this.stateVersion += 1;
           this.lastUnlockedAt = Date.now();
-          this.armedUntilTimestamp = null;
-          this.lockHistoryPushed = false;
-          if (typeof document !== "undefined") {
-            document.title = "CampusFlow — Active Wellbeing PWA";
-          }
-          this.updateState({
-            isLocked: false,
-            isArmed: false,
-            remainingSeconds: null,
-            armedDurationSeconds: null,
-            lockedAt: null,
-          });
-          void this.releaseFullscreenAndKeyboardLock();
+          this.applyUnlockedState(true);
+        } else {
+          this.reconcileWithPersistedLock();
         }
         return;
       }
 
       const persisted = this.readPersistedLock(event.newValue);
-      if (!persisted || this.state.isLocked) return;
+      if (!persisted) {
+        this.reconcileWithPersistedLock();
+        return;
+      }
+      if (this.state.isLocked && this.state.lockSessionId === persisted.sessionId) {
+        return;
+      }
       this.activateLocalLockState(persisted.reason, {
+        sessionId: persisted.sessionId,
         lockedAt: persisted.lockedAt,
         expiresAt: persisted.expiresAt,
         persist: false,
@@ -617,6 +700,8 @@ class OsScreenLockController {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         handleFocusLostWhileLocked();
+      } else {
+        this.reconcileWithPersistedLock();
       }
     });
 

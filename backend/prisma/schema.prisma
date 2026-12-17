@@ -195,16 +195,18 @@ model DailyFussionLog {
 }
 
 model ActiveBreakSession {
-  id           String   @id @default(uuid())
-  userId       String
-  startTime    DateTime @default(now())
-  durationMins Float    @default(2.0)
-  poseVerified Boolean  @default(false)
-  poseType     String   @default("OVERHEAD_STRETCH") @db.VarChar(50)
-  createdAt    DateTime @default(now())
+  id              String   @id @default(uuid())
+  userId          String
+  clientSessionId String?  @db.VarChar(100)
+  startTime       DateTime @default(now())
+  durationMins    Float    @default(2.0)
+  poseVerified    Boolean  @default(false)
+  poseType        String   @default("OVERHEAD_STRETCH") @db.VarChar(50)
+  createdAt       DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, clientSessionId])
   @@index([userId, startTime])
   @@index([userId, poseVerified, startTime])
 }

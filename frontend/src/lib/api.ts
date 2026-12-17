@@ -856,6 +856,8 @@ class ApiClient {
     durationMins: number;
     poseVerified: boolean;
     poseType: string;
+    clientSessionId?: string;
+    startTime?: string;
   }): Promise<unknown> {
     if (USE_MOCK) {
       console.log("[MOCK] Active Break Verified:", payload);

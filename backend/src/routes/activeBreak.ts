@@ -24,6 +24,9 @@ const activeBreakPayloadSchema = z.object({
   poseVerified: z.boolean().default(true),
   poseType: z.string().min(1).max(50).default("OVERHEAD_STRETCH"),
   startTime: z.string().datetime().optional(),
+  // ID sesi lock dari frontend. Dipakai agar retry / dua tab / history lama
+  // tidak membuat baris Active Break dan bonus XP ganda.
+  clientSessionId: z.string().trim().min(1).max(100).optional(),
 });
 
 /**
@@ -39,15 +42,69 @@ activeBreakRouter.post(
       const parsed = activeBreakPayloadSchema.parse(req.body);
       const startDateTime = parsed.startTime ? new Date(parsed.startTime) : new Date();
 
-      const session = await prisma.activeBreakSession.create({
-        data: {
-          userId,
-          durationMins: parsed.durationMins,
-          poseVerified: parsed.poseVerified,
-          poseType: parsed.poseType,
-          startTime: startDateTime,
-        },
-      });
+      const findExistingSession = async () => {
+        if (!parsed.clientSessionId) return null;
+        return prisma.activeBreakSession.findUnique({
+          where: {
+            userId_clientSessionId: {
+              userId,
+              clientSessionId: parsed.clientSessionId,
+            },
+          },
+        });
+      };
+
+      const sendAlreadyVerified = (
+        existing: NonNullable<Awaited<ReturnType<typeof findExistingSession>>>
+      ) => {
+        const stretchMeta = getStretchProtocolMeta(existing.poseType);
+        return sendSuccess(
+          res,
+          {
+            ...existing,
+            xpAwarded: 0,
+            recoveryPointsAdded: 0,
+            burnoutReliefPointsAdded: 0,
+            stretchMeta,
+            alreadyVerified: true,
+          },
+          200
+        );
+      };
+
+      // Idempotensi: satu sesi lock hanya boleh menghasilkan satu sesi Active Break.
+      const existingSession = await findExistingSession();
+      if (existingSession) {
+        return sendAlreadyVerified(existingSession);
+      }
+
+      let session;
+      try {
+        session = await prisma.activeBreakSession.create({
+          data: {
+            userId,
+            clientSessionId: parsed.clientSessionId ?? null,
+            durationMins: parsed.durationMins,
+            poseVerified: parsed.poseVerified,
+            poseType: parsed.poseType,
+            startTime: startDateTime,
+          },
+        });
+      } catch (error: unknown) {
+        // Dua request paralel dengan clientSessionId sama: unique constraint
+        // menentukan pemenang, request kedua mengembalikan sesi yang sudah ada.
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          (error as { code?: string }).code === "P2002"
+        ) {
+          const racedSession = await findExistingSession();
+          if (racedSession) {
+            return sendAlreadyVerified(racedSession);
+          }
+        }
+        throw error;
+      }
 
       // Beri bonus XP (15 XP) untuk pengguna yang berhasil menyelesaikan Active Break terverifikasi
       if (parsed.poseVerified) {
@@ -78,6 +135,7 @@ activeBreakRouter.post(
           burnoutReliefPointsAdded: parsed.poseVerified ? stretchMeta.burnoutReliefPoints : 0,
           stretchMeta,
           updatedBurnout,
+          alreadyVerified: false,
         },
         201
       );

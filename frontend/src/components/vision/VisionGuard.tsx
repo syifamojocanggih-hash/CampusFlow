@@ -998,9 +998,13 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
     standAwayRef.current = 0;
     sittingSecondsRef.current = 0;
 
+    const lockState = osScreenLock.getState();
+    const lockSessionId = lockState.lockSessionId ?? undefined;
+    const lockStartedAt = lockState.lockedAt ?? undefined;
+
     sound.playBreakUnlocked();
     setIsBreakLocked(false);
-    void osScreenLock.unlock(verificationType);
+    void osScreenLock.unlock(verificationType, lockSessionId);
     if (demoMode || !sessionActive) {
       setSessionActive(false);
       stopCamera();
@@ -1034,22 +1038,38 @@ export const VisionGuard: React.FC<VisionGuardProps> = ({
       onSessionComplete(payload);
     }
 
-    // PRD v4.0 Active Break verification API (+10 Recovery Points)
-    api.verifyActiveBreak({
-      durationMins: demoMode ? 1 : 2,
-      poseVerified: true,
-      poseType: selectedStretchRef.current,
-    }).catch((err) => console.warn("[VisionGuard] Error verifying active break:", err));
+    const emitBreakCompleted = () => {
+      try {
+        const prev = Number(localStorage.getItem("campusflow_verified_breaks") || 0);
+        localStorage.setItem("campusflow_verified_breaks", String(prev + 1));
+        window.dispatchEvent(
+          new CustomEvent("campusflow:active-break-completed", {
+            detail: {
+              count: prev + 1,
+              poseType: selectedStretchRef.current,
+              lockSessionId,
+            },
+          })
+        );
+      } catch {}
+    };
 
-    try {
-      const prev = Number(localStorage.getItem("campusflow_verified_breaks") || 0);
-      localStorage.setItem("campusflow_verified_breaks", String(prev + 1));
-      window.dispatchEvent(
-        new CustomEvent("campusflow:active-break-completed", {
-          detail: { count: prev + 1, poseType: selectedStretchRef.current },
-        })
-      );
-    } catch {}
+    // PRD v4.0 Active Break verification API (+10 Recovery Points).
+    // Event dashboard dikirim setelah request selesai agar refresh angka
+    // membaca data server yang sudah final (dan idempoten per sesi lock).
+    api
+      .verifyActiveBreak({
+        durationMins: demoMode ? 1 : 2,
+        poseVerified: true,
+        poseType: selectedStretchRef.current,
+        clientSessionId: lockSessionId,
+        startTime: lockStartedAt,
+      })
+      .then(emitBreakCompleted)
+      .catch((err) => {
+        console.warn("[VisionGuard] Error verifying active break:", err);
+        emitBreakCompleted();
+      });
 
     if (onActiveBreakCompleted) {
       onActiveBreakCompleted();

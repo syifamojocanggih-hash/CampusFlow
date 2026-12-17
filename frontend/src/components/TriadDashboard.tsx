@@ -253,12 +253,11 @@ export const TriadDashboard: React.FC<TriadDashboardProps> = ({
   useEffect(() => {
     refreshDashboardFromDb();
 
-    const handleBreakCompleted = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ poseType?: string }>).detail;
-      const completedPose = detail?.poseType || "OVERHEAD_STRETCH";
-      setVerifiedBreakCount((prev) => prev + 1);
-      setVerifiedPoseTypes((prev) => (prev ? [...prev, completedPose] : [completedPose]));
-      setTimeout(() => refreshDashboardFromDb(), 400);
+    const handleBreakCompleted = () => {
+      // Jangan increment lokal + fetch terpisah (rawan dobel/race).
+      // Verifikasi backend sudah idempoten per sesi lock, jadi angka final
+      // selalu diambil ulang dari server.
+      setTimeout(() => refreshDashboardFromDb(), 100);
     };
 
     window.addEventListener("campusflow:active-break-completed", handleBreakCompleted);

@@ -133,6 +133,60 @@ describe("Kelengkapan Endpoint Backend & Integrasi PRD v4.0", () => {
     assert.ok(histBody.data.items.length >= 1);
   });
 
+  test("POST /active-break/verify idempoten per clientSessionId: retry tidak membuat sesi atau XP ganda", async () => {
+    const sessionId = `qa-lock-session-${Date.now()}`;
+    const before = await prisma.user.findUnique({
+      where: { id: TEST_USER_ID },
+      select: { xpPoints: true },
+    });
+    assert.ok(before);
+
+    const body = {
+      durationMins: 2.0,
+      poseVerified: true,
+      poseType: "OVERHEAD_ARM_STRETCH",
+      clientSessionId: sessionId,
+      startTime: new Date().toISOString(),
+    };
+    const headers = {
+      Authorization: `Bearer ${authToken}`,
+      "Content-Type": "application/json",
+    };
+
+    const firstRes = await fetch(`${baseUrl}/active-break/verify`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    assert.equal(firstRes.status, 201);
+    const firstBody: any = await firstRes.json();
+    assert.equal(firstBody.data.xpAwarded, 15);
+    assert.equal(firstBody.data.alreadyVerified, false);
+
+    const retryRes = await fetch(`${baseUrl}/active-break/verify`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryBody: any = await retryRes.json();
+    assert.equal(retryBody.data.alreadyVerified, true);
+    assert.equal(retryBody.data.xpAwarded, 0);
+    assert.equal(retryBody.data.id, firstBody.data.id);
+
+    const [after, sessionCount] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: TEST_USER_ID },
+        select: { xpPoints: true },
+      }),
+      prisma.activeBreakSession.count({
+        where: { userId: TEST_USER_ID, clientSessionId: sessionId },
+      }),
+    ]);
+    assert.equal(after?.xpPoints, before.xpPoints + 15);
+    assert.equal(sessionCount, 1);
+  });
+
   test("PATCH /schedule/:id & DELETE /schedule/:id: memperbarui jadwal, sinkronisasi classType, dan hitung ulang burnout", async () => {
     const todayDow = getLocalDayOfWeek();
     const createRes = await fetch(`${baseUrl}/schedule`, {

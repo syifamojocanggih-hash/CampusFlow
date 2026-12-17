@@ -49,7 +49,7 @@ export function App() {
   const [isConsentEditorOpen, setIsConsentEditorOpen] = useState(false);
   const [isPrivacyPolicyOpen, setIsPrivacyPolicyOpen] = useState(false);
   const [isLandingPage, setIsLandingPage] = useState(() => {
-    if (osScreenLock.getState().isLocked || window.location.search.includes("os_lock=1")) {
+    if (osScreenLock.getState().isLocked) {
       return false;
     }
     const existingToken = api.getToken();
