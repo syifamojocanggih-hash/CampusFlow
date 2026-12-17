@@ -129,19 +129,24 @@ authRouter.post("/register", authRegisterLimiter, async (req, res) => {
     );
   }
 
-  // Pastikan NIM tidak bentrok dengan akun lain
-  let safeNim = body.nim.trim();
+  // Tolak registrasi jika NIM sudah terdaftar agar NIM tersimpan selalu sama
+  // dengan yang diinput user (verifikasi lupa password mencocokkan NIM asli).
+  const trimmedNim = body.nim.trim();
   const existingByNim = await prisma.user.findUnique({
-    where: { nim: safeNim },
+    where: { nim: trimmedNim },
   });
   if (existingByNim) {
-    safeNim = `${safeNim}-${Math.floor(100 + Math.random() * 900)}`;
+    throw new AppError(
+      409,
+      "VALIDATION_ERROR",
+      "NIM sudah terdaftar. Silakan masuk atau gunakan NIM lain."
+    );
   }
 
   const user = await prisma.user.create({
     data: {
       name: body.name,
-      nim: safeNim,
+      nim: trimmedNim,
       email: normalizedEmail,
       passwordHash,
       department: body.department ?? "Teknik Informatika",

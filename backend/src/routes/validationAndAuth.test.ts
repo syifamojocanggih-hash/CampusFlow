@@ -191,6 +191,32 @@ describe("Backend QA: Zod Validation, JWT Auth, Anti-IDOR, dan Rate Limiter", ()
       authLoginLimiter.reset();
     });
 
+    test("Auth (/auth/register) menolak NIM duplikat dengan 409 tanpa mengubah NIM tersimpan", async () => {
+      authRegisterLimiter.reset();
+      const res = await fetch(`${baseUrl}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Pendaftar Duplikat",
+          nim: "QA.001.A",
+          email: "qa-dup-nim@campusflow.id",
+          password: "password123",
+        }),
+      });
+      assert.equal(res.status, 409);
+      const json: any = await res.json();
+      assert.equal(json.error?.code, "VALIDATION_ERROR");
+      assert.match(json.error?.message ?? "", /NIM sudah terdaftar/i);
+
+      const existing = await prisma.user.findUnique({ where: { id: USER_A_ID } });
+      assert.equal(existing?.nim, "QA.001.A");
+      const created = await prisma.user.findUnique({
+        where: { email: "qa-dup-nim@campusflow.id" },
+      });
+      assert.equal(created, null);
+      authRegisterLimiter.reset();
+    });
+
     test("Users (/users/me, /users/me/password, /vision/baseline) menolak tipe salah & batas rentang", async () => {
       await patchExpect400("/users/me", { weeklyMetsTarget: "seribu", name: "A" }, tokenA);
       await patchExpect400("/users/me", { targetRecoveryScore: 150 }, tokenA);
